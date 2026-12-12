@@ -384,7 +384,6 @@ describe('store', () => {
     expect(feature).toContain('Rally');
     expect(feature).toContain('Drive &lt;fast&gt; &amp; &quot;far&quot;.');
     expect(feature).toContain('href="/c/test.rally#play"');
-    expect(feature).toContain('href="/category/racing"');
     const digest = s.store.creations.get('test.rally')!.releases[0]!.digest.replace(':', '-');
     const cover = `${s.gameUrl}${digest}/screenshots/1.png`;
     expect(feature).toContain(`src="${cover}"`);
@@ -393,28 +392,46 @@ describe('store', () => {
     expect(body).not.toContain('<fast>');
   });
 
-  it('lists categories that have games, with counts, and a row for each', async () => {
+  it('links populated categories from the store and category index', async () => {
     const { body } = await html('');
-    const bar = body.match(/<nav class="catbar"[\s\S]*?<\/nav>/)?.[0] ?? '';
-    const pills = [...bar.matchAll(/href="([^"]+)">([^<]+)<span class="count">(\d+)/g)].map((m) => `${m[1]} ${m[2]} ${m[3]}`);
-    expect(pills).toEqual(['/games All games 3', '/category/arcade Arcade 3', '/category/puzzle Puzzle 1', '/category/racing Racing 1']);
-    expect(body).toContain('id="row-arcade"');
-    expect(body).not.toContain('/category/shooter');
-    // Covers for games with screenshots, lazy and sized; generated art for the rest; categories link out.
-    const plain = body.match(/<article class="card" data-creation="test.plain">[\s\S]*?<\/article>/)?.[0] ?? '';
+    const index = await html('categories');
+    expect(index.status).toBe(200);
+    for (const page of [body, index.body]) {
+      for (const category of ['arcade', 'puzzle', 'racing']) expect(page).toContain(`href="/category/${category}"`);
+      expect(page).not.toContain('/category/shooter');
+      expect(page).toContain('href="/games"');
+    }
+    const plain = body.match(/<a class="card" data-creation="test.plain"[\s\S]*?<\/a>/)?.[0];
+    expect(plain).toContain('href="/c/test.plain"');
     expect(plain).not.toContain('data-cover');
-    expect(plain).toContain('<svg viewBox="0 0 7 7">');
-    const blocks = body.match(/<article class="card" data-creation="test.blocks">[\s\S]*?<\/article>/)?.[0] ?? '';
+    const blocks = body.match(/<a class="card" data-creation="test.blocks"[\s\S]*?<\/a>/)?.[0] ?? '';
     expect(blocks).toMatch(/<img src="[^"]+\/screenshots\/1\.png" alt="" width="640" height="360" loading="lazy"/);
-    expect(blocks).toContain('<a class="tag" href="/category/puzzle">Puzzle</a>');
+  });
+
+  it('serves the local Library, creation guide, branded preview and distinct HTML/API errors', async () => {
+    const library = await html('library');
+    expect(library.status).toBe(200);
+    expect(library.body).toContain('Add to Home Screen');
+    expect(library.body).not.toContain('test.rally');
+    const make = await html('make');
+    expect(make.status).toBe(200);
+    expect(make.body).toContain('kadrum publish');
+    const preview = await fetch(`${s.url}preview.png`);
+    expect(preview.headers.get('content-type')).toBe('image/png');
+    const bytes = Buffer.from(await preview.arrayBuffer());
+    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1200, 630]);
+    const missing = await html('missing');
+    expect([missing.status, missing.type]).toEqual([404, 'text/html; charset=utf-8']);
+    expect(missing.body).toContain('Back to Store');
+    expect(await html('api/missing')).toMatchObject({ status: 404, type: 'application/json' });
   });
 
   it('serves a page per category and 404s for names off the list', async () => {
     const arcade = await html('category/arcade');
     expect(arcade.status).toBe(200);
-    expect(arcade.body).toContain('<h1>Arcade</h1>');
-    expect(arcade.body).toContain('3 games');
-    expect(arcade.body).toContain('href="/category/arcade" aria-current="page"');
+    expect(arcade.body).toContain('Arcade</h1>');
+    expect(arcade.body.match(/data-creation=/g)).toHaveLength(3);
+    expect(arcade.body).toContain('href="/categories" aria-current="page"');
     const racing = await html('category/racing');
     expect(racing.body).toContain('data-creation="test.rally"');
     expect(racing.body).not.toContain('data-creation="test.blocks"');
@@ -425,20 +442,20 @@ describe('store', () => {
       expect([path, r.status, r.type]).toEqual([path, 404, 'text/html; charset=utf-8']);
       expect(r.body).toContain('Not found');
     }
-    expect((await html('games')).body.match(/<article class="card"/g)).toHaveLength(3);
+    expect((await html('games')).body.match(/data-creation=/g)).toHaveLength(3);
     expect((await html('c/no.such.game')).status).toBe(404);
   });
 
   it('shows description, categories, gallery, release history and address on the game page', async () => {
     const { body } = await html('c/test.rally');
     expect(body).toContain('<p class="game-desc">Drive &lt;fast&gt; &amp; &quot;far&quot;.</p>');
-    expect(body).toContain('<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Store</a></li><li><a href="/category/racing">Racing</a></li></ol></nav>');
+    expect(body).toContain('href="/category/racing">Racing</a>');
     expect(body.match(/<a href="[^"]+" target="_blank" rel="noopener" data-shot>/g)).toHaveLength(3);
     expect(body).toContain('<dialog class="lightbox"');
     const pinned = `${s.gameUrl}${s.store.creations.get('test.rally')!.releases[0]!.digest.replace(':', '-')}/index.html`;
     expect(body).toContain(`<a href="${pinned}" target="_blank" rel="noopener"`);
     expect((await fetch(pinned)).status).toBe(200);
-    expect(body).toMatch(/<meta property="og:image" content="[^"]+screenshots\/1\.png">/);
+    expect(body).toContain('<meta property="og:image" content="https://kadrum.dev/preview.png">');
   });
 
   it('escapes the entry path in both the player URL and the pinned build link', async () => {
@@ -460,7 +477,7 @@ describe('store', () => {
     expect((await upload(s.url, game, key, { seq: 1 })).status).toBe(201);
     const listings = await Promise.all(['', 'games', 'category/card'].map(async (path) => {
       const response = await fetch(`${s.url}${path}`);
-      expect(await response.text()).toContain('First.');
+      expect(await response.text()).toContain('data-creation="test.owned-listing"');
       const headers = { 'if-none-match': response.headers.get('etag')! };
       expect((await fetch(`${s.url}${path}`, { headers })).status).toBe(304);
       return { path, headers };
@@ -471,14 +488,16 @@ describe('store', () => {
     for (const { path, headers } of listings) {
       const response = await fetch(`${s.url}${path}`, { headers });
       expect(response.status).toBe(200);
-      expect(await response.text()).not.toContain('First.');
+      const body = await response.text();
+      expect(body).not.toContain('First.');
+      if (path === 'category/card') expect(body).not.toContain('data-creation="test.owned-listing"');
     }
     const c = s.store.creations.get('test.owned-listing')!;
     expect([c.description, c.categories, c.releases.at(-1)!.screenshots]).toEqual([undefined, undefined, undefined]);
     expect([c.source, c.license, c.remixAllowed]).toEqual([undefined, undefined, undefined]);
     const page = (await html('c/test.owned-listing')).body;
     expect(page).not.toContain('data-shot');
-    const versions = [...(page.match(/<section class="block game-releases"[\s\S]*?<\/section>/)?.[0] ?? '').matchAll(/<tr><td>([^<]+)/g)].map((x) => x[1]!.trim());
+    const versions = [...page.matchAll(/<tr><td>([^<]+)/g)].map((x) => x[1]!.trim());
     expect(versions).toEqual(['2.0.0', '0.1.0']);
     expect(page).toContain(`/api/names/@${c.owner}/test.owned-listing`);
   });

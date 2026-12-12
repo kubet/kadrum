@@ -5,9 +5,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { join } from 'node:path';
 import { buildArtwork } from './artwork.js';
 import { metrics } from './metrics.js';
-import { creationPage, CSS, homePage, isCategory, listingPage, notFoundPage, type Card } from './pages.js';
+import { categoriesPage, creationPage, homePage, isCategory, libraryPage, listingPage, makePage, notFoundPage, type Card } from './pages.js';
 import { asset, pwaAssets, type Asset } from './pwa.js';
 import { STAGES, Store, type Creation, type Event } from './store.js';
+import { CSS } from './style.js';
 
 export interface DirectoryOptions {
   dataDir: string;
@@ -174,7 +175,7 @@ function sendAsset(req: IncomingMessage, res: ServerResponse, { type, body, etag
 }
 
 export async function startDirectory(options: DirectoryOptions) {
-  // Only the fixed listing routes are shared. Details include live sessions and events.
+  // Fixed listing routes can share a response. Game details include live sessions.
   const listings = new Map<string, Promise<Asset>>();
   const store = new Store(options.dataDir, () => listings.clear());
   await store.load();
@@ -213,6 +214,7 @@ export async function startDirectory(options: DirectoryOptions) {
   const html = 'text/html; charset=utf-8';
   const listing = async (path: string, category?: Category) => {
     const list = Array.from(store.creations.values(), (creation): Card => ({ creation, icon: undefined }));
+    if (path === '/categories') return asset(html, categoriesPage(list));
     const pending: Promise<void>[] = [];
     for (const card of list) {
       if (category && !card.creation.categories?.includes(category)) continue;
@@ -245,7 +247,10 @@ export async function startDirectory(options: DirectoryOptions) {
         if (!named[1]) return res.writeHead(302, { location: `/c/${encodeURIComponent(c.id)}` }).end();
         return send(res, 200, { address: `@${c.owner}/${c.id}`, releases: c.releases.flatMap((x) => (x.signed ? [x.signed] : [])) });
       }
-      if (get && (path === '/' || path === '/games' || path.startsWith('/category/'))) {
+      if (get && (path === '/library' || path === '/make')) {
+        return send(res, 200, path === '/library' ? libraryPage() : makePage(), html);
+      }
+      if (get && (path === '/' || path === '/games' || path === '/categories' || path.startsWith('/category/'))) {
         const category = path.startsWith('/category/') ? path.slice('/category/'.length) : undefined;
         if (category !== undefined && !isCategory(category)) {
           return send(res, 404, notFoundPage('There is no category by that name.'), html);
@@ -270,7 +275,7 @@ export async function startDirectory(options: DirectoryOptions) {
         const remixes = [...store.creations.values()].filter((x) => x.remixOf === c.id);
         const live = c.multiplayer ? registry.list({ game: c.id, compat: c.multiplayer }) : null;
         const icon = await artwork(c);
-        return send(res, 200, creationPage(c, metrics(c, store.events), gameOrigin, remixes, live, icon), html);
+        return send(res, 200, creationPage(c, gameOrigin, remixes, live, icon), html);
       }
       const file = get && assets.get(path);
       if (file) return sendAsset(req, res, file);
@@ -335,6 +340,7 @@ export async function startDirectory(options: DirectoryOptions) {
         await store.record(valid);
         return send(res, 202, { accepted: valid.length });
       }
+      if (get && path !== '/api' && !path.startsWith('/api/')) return send(res, 404, notFoundPage('There’s no page at this address.'), html);
       send(res, 404, { error: 'not_found' });
     } catch (e) {
       send(res, 500, { error: (e as Error).message });
