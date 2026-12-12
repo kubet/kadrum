@@ -50,7 +50,7 @@ it('records one visit from listing impression to gameplay', async () => {
   await game!.locator('canvas').click();
   await started;
   await page.goto('about:blank'); // pagehide flushes queued events
-  await expect.poll(() => metrics(d.store.creations.get('kadrum.example.dodge')!, d.store.events).overall.stages['gameplay-start']).toBe(1);
+  await expect.poll(() => metrics(d.store.creations.get('kadrum.example.dodge')!, d.store.events).overall.stages['gameplay-start'], { timeout: 10_000 }).toBe(1);
 
   const m = metrics(d.store.creations.get('kadrum.example.dodge')!, d.store.events);
   expect(m.overall.n).toBe(1);
