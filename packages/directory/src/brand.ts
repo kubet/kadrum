@@ -3,7 +3,7 @@ import type { Category } from '@kadrum/cli';
 export const rock = '#181816';
 export const ochre = '#dda66a';
 const stroke = 'fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"';
-const sun = 'M24 9 27 10 29 13 28 17 24 19 20 17 19 13 21 10Z M24 3v2m-8 1 2 2m-8 6 4-.4m18-8-2 2m4 5 4-.4';
+const sun = 'M24 8.7c3.1-.1 5.4 2.3 5.3 5.3-.1 3-2.5 5.2-5.4 5.1-3-.1-5.1-2.4-5-5.4.1-2.9 2.2-4.9 5.1-5Z M24 3v2m-8 1 2 2m-8 6 4-.4m18-8-2 2m4 5 4-.4';
 const figure = 'M24 19 23.5 28 24 34 15 40 14 45M24 34l9 5 2 5M5 17l3 10 9 2 6.5-1 8 1 9-4 2-10';
 export const mark = `<svg aria-hidden="true" viewBox="0 0 48 48" ${stroke} stroke-width="3.6"><path d="${sun} ${figure}"/></svg>`;
 
