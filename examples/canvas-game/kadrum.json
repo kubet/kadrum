@@ -3,6 +3,8 @@
   "kadrum": 1,
   "id": "kadrum.example.dodge",
   "name": "Dodge",
+  "description": "Slide left and right to dodge falling blocks that come faster the longer you last.",
+  "categories": ["arcade", "casual"],
   "version": "0.1.0",
   "entry": "index.html",
   "presentation": { "orientation": "any", "aspectRatio": "16:9", "resizable": true },
