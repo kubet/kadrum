@@ -1,5 +1,5 @@
 import { handler, Registry, MAX_DESCRIPTOR_BYTES } from '@kadrum/sessions';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const room = { game: 'g', build: 'sha256:aa', compat: '1', provider: 'webrtc', join: 'room-1', slots: { used: 1, max: 4 } };
 
@@ -76,10 +76,8 @@ describe('sessionsProvider', () => {
     const p = sessionsProvider('http://x/s', fetchImpl);
     const { id } = await p.advertise(room);
     registry = new Registry({ refreshMs: 10 }); // registry restarted: the lease is gone
-    await new Promise((r) => setTimeout(r, 40));
-    const live = registry.list({ game: room.game });
-    expect(live).toHaveLength(1);
-    expect(live[0]).toMatchObject({ join: room.join });
+    await vi.waitFor(() => expect(registry.list({ game: room.game })).toHaveLength(1), { timeout: 2000, interval: 5 });
+    expect(registry.list({ game: room.game })[0]).toMatchObject({ join: room.join });
     await p.slots(id, 2, 4);
     expect(registry.list({ game: room.game })[0]!.slots).toEqual({ used: 2, max: 4 });
     await p.withdraw(id);
