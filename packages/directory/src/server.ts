@@ -66,7 +66,8 @@ export async function addCreation(store: Store, input: Record<string, unknown>):
       ...(existing ?? { createdAt: now, releases: [] }),
       id: m.id,
       name: m.name,
-      creator: existing?.creator ?? creator,
+      // The owner's signed release may correct the display name; an unsigned one never changes it.
+      creator: !existing || (signed && input.creator !== undefined && creator !== 'unknown') ? creator : existing.creator,
       ...(signed ? { owner: signed.release.key } : {}),
       kind: 'build',
       entry: m.entry,

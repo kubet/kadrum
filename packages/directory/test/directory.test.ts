@@ -115,6 +115,20 @@ describe('directory', () => {
     await rm(game, { recursive: true, force: true });
   });
 
+  it('lets only the owner change the creator name', async () => {
+    const creator = async () => ((await (await fetch(`${d.url}api/creations`)).json()) as { id: string; creator: string }[]).find((c) => c.id === 'test.creator')?.creator;
+    const game = await gameCopy('test.creator');
+    const key = join(keys, 'creator.pem');
+    await upload(d.url, game, key, { seq: 1, headers: { 'x-kadrum-creator': 'Wrong Name' } });
+    await upload(d.url, game, key, { seq: 2, headers: { 'x-kadrum-creator': 'Ana' } });
+    expect(await creator()).toBe('Ana');
+    await upload(d.url, game, key, { seq: 3 });
+    expect(await creator()).toBe('Ana');
+    expect((await upload(d.url, game, join(keys, 'other-creator.pem'), { seq: 4, headers: { 'x-kadrum-creator': 'Mallory' } })).status).toBe(403);
+    expect(await creator()).toBe('Ana');
+    await rm(game, { recursive: true, force: true });
+  });
+
   it('serves the latest release at /<id>/ and every release at its digest', async () => {
     const { writeFile, readFile } = await import('node:fs/promises');
     const game = await gameCopy('test.latest');

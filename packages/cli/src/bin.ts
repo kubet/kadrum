@@ -28,7 +28,7 @@ const HELP = `kadrum <command> [dir] [options]
   report <dir>             Release report for all profiles   --run
   digest <dir>             Build digest
   serve <dir>              Serve an export with correct MIME types   --port
-  publish <dir> --directory <url> [--creator name] [--token t]   (token also from KADRUM_TOKEN)
+  publish <dir> --directory <url> [--creator "person's name"] [--token t]   (token also from KADRUM_TOKEN)
   publish <dir> --verse <name> [--registry host:port]
 
   --json                   Machine-readable output
