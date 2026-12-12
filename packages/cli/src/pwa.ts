@@ -147,6 +147,23 @@ async function rasterize(svg: string, jobs: { size: number; maskable: boolean; b
   }
 }
 
+/**
+ * Puts `tags` in the document head: before `</head>`, else after `<head>`, `<meta charset>`, `<html>` or the doctype
+ * (HTML may leave the head implicit). Never before the doctype: that would switch the page to quirks mode.
+ */
+export function intoHead(html: string, tags: string): string {
+  const close = /<\/head\s*>/i.exec(html);
+  if (close) return `${html.slice(0, close.index)}${tags}\n${html.slice(close.index)}`;
+  for (const re of [/<head(?:\s[^>]*)?>/i, /<meta\s[^>]*charset[^>]*>/i, /<html(?:\s[^>]*)?>/i, /<!doctype[^>]*>/i]) {
+    const m = re.exec(html);
+    if (m) {
+      const at = m.index + m[0].length;
+      return `${html.slice(0, at)}\n${tags}${html.slice(at)}`;
+    }
+  }
+  return `${tags}\n${html}`;
+}
+
 // ---------- Service worker ----------
 
 /**
@@ -288,7 +305,7 @@ export async function makePwa(dir: string): Promise<PwaResult> {
     if (!/serviceWorker\s*\.\s*register\s*\(/.test(html)) head.push(REGISTER);
     if (head.length) {
       const tags = head.join('\n');
-      html = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${tags}\n</head>`) : html.replace(/<html[^>]*>|^/i, (m) => `${m}\n${tags}\n`);
+      html = intoHead(html, tags);
       await writeFile(join(dir, entry), html);
       if (html !== before) written.push(entry);
     }

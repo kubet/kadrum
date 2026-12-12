@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { checkPwa, listFiles, makePwa } from '../src/index.js';
+import { checkPwa, gameNames, intoHead, listFiles, makePwa } from '../src/index.js';
 
 const dirs: string[] = [];
 afterAll(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
@@ -36,5 +36,32 @@ describe('service worker precache', () => {
 
     await writeFile(join(dir, 'game.js'), 'let x = 2;');
     expect(await stale(dir)).toBe(true);
+  });
+});
+
+describe('head tags', () => {
+  const tags = '<link rel="manifest" href="manifest.webmanifest">';
+  it('never go before the doctype', () => {
+    for (const html of ['<!doctype html>\n<html lang="en">\n<meta charset="utf-8">\n<title>T</title>', '<!DOCTYPE html><title>T</title>']) {
+      const out = intoHead(html, tags);
+      expect(out.trimStart().toLowerCase().startsWith('<!doctype html>')).toBe(true);
+      expect(out).toContain(tags);
+    }
+  });
+  it('go before </head>, else after <head> or <meta charset>', () => {
+    expect(intoHead('<!doctype html><head><title>T</title></head>', tags)).toBe(`<!doctype html><head><title>T</title>${tags}\n</head>`);
+    expect(intoHead('<!doctype html><head lang="x"><title>T</title>', tags)).toBe(`<!doctype html><head lang="x">\n${tags}<title>T</title>`);
+    expect(intoHead('<!doctype html><html><header></header><meta charset="utf-8"><title>T</title>', tags)).toBe(
+      `<!doctype html><html><header></header><meta charset="utf-8">\n${tags}<title>T</title>`,
+    );
+  });
+});
+
+describe('kadrum new names', () => {
+  it('takes the id from --name, and the project folder over public/', () => {
+    expect(gameNames('/w/sunskipper/public', { name: 'Sunskipper' })).toEqual({ id: 'sunskipper', name: 'Sunskipper' });
+    expect(gameNames('/w/sunskipper/public')).toEqual({ id: 'sunskipper', name: 'Sunskipper' });
+    expect(gameNames('/w/star-run')).toEqual({ id: 'star-run', name: 'Star Run' });
+    expect(gameNames('/w/x/public', { id: 'studio.x', name: 'X!' })).toEqual({ id: 'studio.x', name: 'X!' });
   });
 });

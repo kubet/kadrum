@@ -4,17 +4,25 @@ import { fileURLToPath } from 'node:url';
 import { makePwa } from './pwa.js';
 
 export interface NewOptions {
-  /** Manifest id. Default: the folder name. */
+  /** Manifest id. Default: from the name, else from the folder (its parent's for public/, src/ and the like). */
   id?: string;
-  /** Display name. Default: the folder name, title-cased. */
+  /** Display name. Default: from the folder, title-cased. */
   name?: string;
 }
 
 const TEMPLATE = fileURLToPath(new URL('../template/', import.meta.url));
 const SDK = fileURLToPath(new URL('./kadrum.min.js', import.meta.url));
 
+const GENERIC = new Set(['public', 'static', 'assets', 'dist', 'build', 'out', 'www', 'src', 'app', 'web', 'game', 'client']);
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 64) || 'game';
 const title = (s: string) => s.replace(/[-_.]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()).trim();
+
+/** Id and name for a new game in `dir`: from the options, else from the folder (its parent's for public/ and the like). */
+export function gameNames(dir: string, options: NewOptions = {}): { id: string; name: string } {
+  const folder = [basename(resolve(dir)), basename(resolve(dir, '..'))].find((f) => !GENERIC.has(f.toLowerCase())) ?? 'game';
+  const name = options.name ?? title(folder);
+  return { id: options.id ?? slug(options.name ?? folder), name };
+}
 
 /**
  * Creates a playable, Kadrum-integrated, installable game in `dir` (new or empty): canvas template, vendored SDK,
@@ -23,9 +31,7 @@ const title = (s: string) => s.replace(/[-_.]+/g, ' ').replace(/\b\w/g, (c) => c
 export async function create(dir: string, options: NewOptions = {}): Promise<{ dir: string; id: string; name: string; files: string[] }> {
   const existing = await readdir(dir).catch(() => null);
   if (existing?.some((f) => !f.startsWith('.'))) throw new Error(`${dir} is not empty. Pick a new folder.`);
-  const folder = basename(resolve(dir));
-  const id = options.id ?? slug(folder);
-  const name = options.name ?? title(folder);
+  const { id, name } = gameNames(dir, options);
   if (!/^[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/.test(id)) throw new Error(`Invalid id "${id}": lowercase letters, digits, "." and "-".`);
   await mkdir(dir, { recursive: true });
   const fill = (text: string) => text.replaceAll('{{id}}', id).replaceAll('{{name}}', name.replace(/[<>"']/g, ''));
