@@ -35,7 +35,7 @@ it('records one visit from listing impression to gameplay', async () => {
   page.context().on('request', (request) => requested.add(request.url()));
   await page.goto(d.url);
   expect(requested.has(`${d.url}assets/game.js`)).toBe(false);
-  await page.click('.card[data-creation="kadrum.example.dodge"] .card-title a');
+  await page.locator('.card[data-creation="kadrum.example.dodge"]').first().click();
   await page.waitForLoadState();
   expect(requested.has(`${d.url}assets/game.js`)).toBe(true);
   await page.click('[data-launch]');
@@ -106,7 +106,7 @@ it('store: hero Play starts the game, and category pages and the gallery work of
   await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(64);
   expect(await cover.getAttribute('src')).toMatch(/\/sha256-[0-9a-f]{64}\/screenshots\/1\.png$/);
   await page.click('.feature .button.primary');
-  await page.waitForURL(`${d.url}c/e2e.store`);
+  await page.waitForURL(`${d.url}c/e2e.store#play`);
   await page.frameLocator('iframe').locator('canvas').waitFor();
 
   await page.goto(`${d.url}c/e2e.store`);
@@ -134,9 +134,59 @@ it('store: hero Play starts the game, and category pages and the gallery work of
   await page.context().setOffline(true);
   await page.reload();
   expect(await card.boundingBox()).toEqual(size);
-  await card.locator('.card-title a').click();
+  await card.click();
   await page.waitForURL(`${d.url}c/e2e.store`);
   await first.click();
   await expect.poll(() => dialog.evaluate((el: HTMLDialogElement) => el.open)).toBe(true);
   await page.close();
+});
+
+it('searches the entire catalog from another category and clears with Escape', async () => {
+  const page = await browser.newPage();
+  await page.goto(`${d.url}category/word`);
+  await page.keyboard.press('/');
+  await page.keyboard.type('DODGE casual');
+  const found = page.locator('#results a[href="/c/kadrum.example.dodge"]');
+  await found.waitFor();
+  expect(await found.locator('strong').innerText()).toBe('Dodge');
+  await page.getByRole('searchbox').fill('<not a game>');
+  await page.getByText('No games match this search.').waitFor();
+  await page.keyboard.press('Escape');
+  expect(await page.getByText('No word games yet.').isVisible()).toBe(true);
+  await page.close();
+});
+
+it('keeps confirmed plays locally, most recent first, and continues without duplicating games', async () => {
+  const copy = join(data, 'second');
+  await cp(here('../examples/canvas-game'), copy, { recursive: true });
+  const manifest = JSON.parse(await readFile(join(copy, 'kadrum.json'), 'utf8'));
+  await writeFile(join(copy, 'kadrum.json'), JSON.stringify({ ...manifest, id: 'e2e.second', name: 'Second' }));
+  await addCreation(d.store, { dir: copy });
+  const page = await browser.newPage();
+  const url = `${d.url}library`;
+  await page.goto(`${d.url}c/kadrum.example.dodge#play`);
+  await page.frameLocator('iframe').locator('canvas').waitFor();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.locator('iframe').waitFor({ state: 'detached' });
+  await page.getByRole('link', { name: 'Library' }).click();
+  await page.getByText('Games that report play on this device appear here.').waitFor();
+  for (const id of ['kadrum.example.dodge', 'e2e.second', 'kadrum.example.dodge']) {
+    await page.goto(`${d.url}c/${id}#play`);
+    const frame = await (await page.waitForSelector('iframe')).contentFrame();
+    await frame!.waitForLoadState('load');
+    await frame!.locator('canvas').click();
+    await page.waitForFunction((id) => JSON.parse(localStorage.getItem('kadrum.played') ?? '[]')[0] === id, id);
+  }
+  await page.goto(url);
+  const resume = page.getByRole('link', { name: 'Continue' });
+  await resume.waitFor();
+  expect(await page.locator('#library .card strong').allTextContents()).toEqual(['Dodge', 'Second']);
+  await resume.click();
+  await page.frameLocator('iframe').locator('canvas').waitFor();
+  expect(page.url()).toBe(`${d.url}c/kadrum.example.dodge#play`);
+  await page.close();
+  const other = await browser.newPage();
+  await other.goto(url);
+  await other.getByText('Games that report play on this device appear here.').waitFor();
+  await other.close();
 });

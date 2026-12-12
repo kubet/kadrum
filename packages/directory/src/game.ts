@@ -1,33 +1,43 @@
 // Only hosted games need the player, capabilities and screenshot gallery.
 import { mount, type TimelineEntry } from '@kadrum/host';
 import { sessionsProvider } from '@kadrum/sessions';
-import { track } from './client.js';
+import { remember, track } from './client.js';
 
 const stage = document.querySelector<HTMLElement>('[data-play]');
-const player = stage?.closest<HTMLElement>('[data-player]');
+const player = stage?.closest<HTMLDialogElement>('[data-player]');
 const fullscreen = player?.querySelector<HTMLButtonElement>('[data-fullscreen]');
 if (player && fullscreen && document.fullscreenEnabled) {
+  const viewport = player.querySelector<HTMLElement>('.viewport')!;
   const label = fullscreen.querySelector('span')!;
-  const status = player.querySelector('[role="status"]')!;
-  fullscreen.disabled = false;
+  fullscreen.hidden = false;
   fullscreen.addEventListener('click', async () => {
     try {
-      if (document.fullscreenElement === player) await document.exitFullscreen();
-      else await player.requestFullscreen();
+      if (document.fullscreenElement === viewport) await document.exitFullscreen();
+      else await viewport.requestFullscreen();
     } catch {
-      status.textContent = 'Fullscreen unavailable';
+      label.textContent = 'Fullscreen unavailable';
     }
   });
   document.addEventListener('fullscreenchange', () => {
-    label.textContent = document.fullscreenElement === player ? 'Exit fullscreen' : 'Fullscreen';
-    status.textContent = 'Game stage';
+    label.textContent = document.fullscreenElement === viewport ? 'Exit fullscreen' : 'Fullscreen';
+    fullscreen.setAttribute('aria-pressed', String(document.fullscreenElement === viewport));
   });
 }
 const button = document.querySelector<HTMLButtonElement>('[data-launch]');
-if (stage && button) {
+if (stage && button && player) {
   const { play: src, id, build, name } = stage.dataset as { play: string; id: string; build: string; name?: string };
-  button.addEventListener('click', () => {
-    button.closest('.stage-cover')?.remove();
+  const loading = stage.querySelector<HTMLElement>('[role=status]')!;
+  const back = player.querySelector<HTMLButtonElement>('[data-back]')!;
+  // Keep browser Back, the player's Back button and Escape on the same history path.
+  back.addEventListener('click', () => history.back());
+  player.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    history.back();
+  });
+  const launch = () => {
+    if (player.open) return;
+    player.showModal();
+    loading.hidden = false;
     track(id, 'launch', build);
     let continued: ReturnType<typeof setTimeout> | undefined;
     const prefix = `kadrum:${id}:`;
@@ -46,6 +56,7 @@ if (stage && button) {
       onTimeline(e: TimelineEntry) {
         if (e.stage === 'ready') track(id, 'interactive', build);
         if (e.stage === 'gameplay-start') {
+          remember(id);
           track(id, 'gameplay-start', build);
           continued ??= setTimeout(() => track(id, 'continued', build), 60_000);
         }
@@ -56,12 +67,31 @@ if (stage && button) {
         if (e.stage === 'complete') track(id, 'complete', build);
       },
     });
-    session.iframe.addEventListener('load', () => track(id, 'loaded', build), { once: true });
+    session.iframe.addEventListener('load', () => {
+      loading.hidden = true;
+      track(id, 'loaded', build);
+    }, { once: true });
     session.iframe.focus();
-    addEventListener('blur', () => { if (!document.hasFocus()) session.control('pause'); });
-    addEventListener('focus', () => session.control('resume'));
+    const controller = new AbortController();
+    const { signal } = controller;
+    addEventListener('blur', () => { if (!document.hasFocus()) session.control('pause'); }, { signal });
+    addEventListener('focus', () => session.control('resume'), { signal });
+    player.addEventListener('close', () => {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      controller.abort();
+      clearTimeout(continued);
+      session.destroy();
+      button.focus();
+    }, { once: true });
+  };
+  button.addEventListener('click', () => {
+    history.pushState(null, '', '#play');
+    launch();
   });
-  // "Play" on a listing links here with #play: start right away.
+  addEventListener('popstate', () => {
+    if (location.hash === '#play') launch();
+    else if (player.open) player.close();
+  });
   if (location.hash === '#play') {
     history.replaceState(null, '', location.pathname + location.search);
     button.click();

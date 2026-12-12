@@ -22,8 +22,8 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (!SHELL.includes(url.pathname) && url.pathname !== '/assets/game.js' &&
-      !(request.mode === 'navigate' && /^\/(c\/|category\/|games$|library$|categories$|make$)/.test(url.pathname))) return;
+  if (!SHELL.includes(url.pathname) && url.pathname !== '/assets/game.js' && url.pathname !== '/games' &&
+      !(request.mode === 'navigate' && /^\/(c\/|category\/|library$|categories$|make$)/.test(url.pathname))) return;
   event.respondWith((async () => {
     const response = await fetch(request).catch(() => undefined);
     if (!response || response.status >= 500) {

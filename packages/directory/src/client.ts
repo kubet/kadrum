@@ -1,13 +1,21 @@
 // Shared by listings and game pages. The player imports this same browser module.
 import type { Stage } from './store.js';
 
+if (location.pathname === '/' && (location.hash === '#make' || location.hash === '#categories')) {
+  location.replace('/' + location.hash.slice(1));
+}
+
 if ('serviceWorker' in navigator) {
   void navigator.serviceWorker.register('/sw.js').catch(() => { /* The directory also works without offline caching. */ });
 }
 
 // A missing icon or screenshot uncovers the generated art underneath.
+function hideBroken(event: Event) {
+  const image = event.target;
+  if (image instanceof HTMLImageElement && image.matches('[data-game-icon], [data-cover]')) image.hidden = true;
+}
+document.addEventListener('error', hideBroken, true);
 for (const image of document.querySelectorAll<HTMLImageElement>('[data-game-icon], [data-cover]')) {
-  image.addEventListener('error', () => { image.hidden = true; }, { once: true });
   if (image.complete && !image.naturalWidth) image.hidden = true;
 }
 
@@ -57,3 +65,132 @@ document.addEventListener('click', (e) => {
   else impress(card);
   flush();
 });
+
+// Keep the index out of the initial Store transfer. Reuse the server-rendered All games
+// cards, inert until displayed, so searching doesn't request artwork for every result.
+type Item = { id: string; text: string; node: HTMLLIElement };
+let catalog: Promise<Item[] | null> | undefined;
+async function loadCatalog() {
+  let list = document.querySelector('.catalog');
+  if (!list || location.pathname !== '/games') {
+    const response = await fetch('/games', { mode: 'same-origin', redirect: 'error' });
+    if (!response.ok) throw new Error('Catalog unavailable');
+    const template = document.createElement('template');
+    template.innerHTML = await response.text();
+    list = template.content.querySelector('.catalog');
+  }
+  if (!list) throw new Error('Catalog missing');
+  return Array.from(list.querySelectorAll<HTMLLIElement>('[data-search]'), (node) => ({
+    id: node.querySelector<HTMLElement>('[data-creation]')!.dataset.creation!,
+    text: node.dataset.search!.toLowerCase(), node,
+  }));
+}
+function games() {
+  return catalog ??= loadCatalog().catch(() => {
+    catalog = undefined;
+    return null;
+  });
+}
+
+const input = document.querySelector<HTMLInputElement>('.search input')!;
+const content = document.getElementById('content')!;
+const results = document.getElementById('results')!;
+const grid = results.querySelector('ul')!;
+const status = results.querySelector<HTMLElement>('[role=status]')!;
+let indexed = false;
+async function search() {
+  const query = input.value.trim().toLowerCase();
+  content.hidden = !!query;
+  results.hidden = !query;
+  if (!query) return;
+  const items = await games();
+  if (query !== input.value.trim().toLowerCase()) return;
+  if (!items) {
+    status.querySelector('p')!.textContent = 'Games are unavailable right now.';
+    return;
+  }
+  const words = query.split(/\s+/);
+  let match = false;
+  for (const [i, item] of items.entries()) {
+    const node = indexed ? grid.children[i] as HTMLLIElement : item.node.cloneNode(true) as HTMLLIElement;
+    node.hidden = !words.every((word) => item.text.includes(word));
+    if (!node.hidden) match = true;
+    if (!indexed) {
+      grid.append(node);
+      seen.observe(node.firstElementChild!);
+    }
+  }
+  indexed = true;
+  status.hidden = match;
+  if (!match) status.querySelector('p')!.textContent = 'No games match this search.';
+}
+input.addEventListener('focus', games);
+input.addEventListener('input', search);
+document.addEventListener('keydown', (e) => {
+  if (e.key === '/' && e.target !== input && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('dialog[open]')) {
+    e.preventDefault();
+    input.focus();
+  }
+  if (e.key === 'Escape' && e.target === input) {
+    input.value = '';
+    void search();
+    input.blur();
+  }
+});
+addEventListener('pageshow', search);
+
+// Only a gameplay-start signal counts. Never infer a play or an install from navigation.
+const historyKey = 'kadrum.played';
+function played() {
+  const ids: unknown = JSON.parse(localStorage.getItem(historyKey) ?? '[]');
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+}
+export function remember(id: string) {
+  try {
+    const ids = played();
+    if (ids[0] !== id) localStorage.setItem(historyKey, JSON.stringify([id, ...ids.filter((other) => other !== id)]));
+  } catch { /* Play still works when storage is blocked or full. */ }
+}
+
+const library = document.getElementById('library');
+if (library) {
+  const list = library.querySelector('ul')!;
+  const note = library.querySelector<HTMLElement>('[role=status]')!;
+  const update = async () => {
+    let ids: string[];
+    try {
+      ids = played();
+    } catch {
+      note.hidden = false;
+      note.querySelector('p')!.textContent = 'This browser can’t read your play history.';
+      return;
+    }
+    const items = ids.length ? await games() : [];
+    const byId = new Map(items?.map((item) => [item.id, item]));
+    for (const card of list.querySelectorAll('[data-creation]')) seen.unobserve(card);
+    list.replaceChildren();
+    for (const id of ids) {
+      const item = byId.get(id);
+      if (!item) continue;
+      byId.delete(id);
+      const node = item.node.cloneNode(true) as HTMLLIElement;
+      const card = node.querySelector('a')!;
+      if (!list.childElementCount) {
+        const link = document.createElement('a');
+        link.href = card.href + '#play';
+        link.className = 'button primary';
+        link.textContent = 'Continue';
+        node.append(link);
+      }
+      list.append(node);
+      seen.observe(card);
+    }
+    note.hidden = !!list.childElementCount;
+    library.querySelector<HTMLElement>(':scope > p')!.hidden = !note.hidden;
+    note.querySelector('p')!.textContent = items ? 'Games that report play on this device appear here.' : 'Games are unavailable right now.';
+  };
+  addEventListener('pageshow', update);
+  addEventListener('storage', (event) => {
+    if (!event.key || event.key === historyKey) void update();
+  });
+}
