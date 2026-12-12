@@ -1,4 +1,4 @@
-import type { Creation, Device, Event, Stage } from './store.js';
+import { STAGES, type Creation, type Event, type Stage } from './store.js';
 
 /**
  * Which stages a creation can report, by integration level.
@@ -26,29 +26,21 @@ export interface Metrics {
   launchToInteractive: { p50: number | null; p95: number | null; n: number };
 }
 
-function funnel(events: Event[], stages: Stage[]): Funnel {
-  const visits = new Map<string, Set<Stage>>();
-  for (const e of events) {
-    const s = visits.get(e.v) ?? new Set();
-    s.add(e.stage);
-    visits.set(e.v, s);
-  }
-  const all: Stage[] = ['impression', 'outbound', 'launch', 'loaded', 'interactive', 'gameplay-start', 'continued', 'complete'];
-  const out = {} as Record<Stage, number | null>;
-  for (const st of all) out[st] = stages.includes(st) ? [...visits.values()].filter((s) => s.has(st)).length : null;
-  return { stages: out, n: visits.size };
-}
+// One bit per stage avoids a Set per visit for every segment.
+const stageBit = Object.fromEntries(STAGES.map((s, i) => [s, 1 << i])) as Record<Stage, number>;
 
-/** Map, not an object: group keys come from clients ("constructor", "__proto__" are valid sources). */
-function groupBy(events: Event[], key: (e: Event) => string) {
-  const groups = new Map<string, Event[]>();
-  for (const e of events) {
-    const k = key(e);
-    const list = groups.get(k);
-    if (list) list.push(e);
-    else groups.set(k, [e]);
+function funnel(events: Event[], stages: Stage[]): Funnel {
+  const out = {} as Funnel['stages'];
+  for (const stage of STAGES) out[stage] = stages.includes(stage) ? 0 : null;
+  const visits = new Map<string, number>();
+  for (const { v, stage } of events) {
+    const seen = visits.get(v) ?? 0;
+    const bit = stageBit[stage];
+    if (seen & bit) continue;
+    visits.set(v, seen | bit);
+    if (out[stage] !== null) out[stage]++;
   }
-  return groups;
+  return { stages: out, n: visits.size };
 }
 
 const quantile = (sorted: number[], q: number) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]! : null);
@@ -56,20 +48,27 @@ const quantile = (sorted: number[], q: number) => (sorted.length ? sorted[Math.m
 export function metrics(c: Creation, all: Event[]): Metrics {
   const events = all.filter((e) => e.c === c.id);
   const stages = observable(c);
-  const by = (k: (e: Event) => string) =>
-    Object.fromEntries([...groupBy(events, k)].map(([g, es]) => [g, funnel(es, stages)]));
+  // Map and fromEntries keep client-supplied keys such as "__proto__" intact.
+  const by = (key: (e: Event) => string) =>
+    Object.fromEntries(Array.from(Map.groupBy(events, key), ([g, es]) => [g, funnel(es, stages)]));
 
-  const launch = new Map<string, number>();
+  const launch = new Map<string, number | null>();
   const durations: number[] = [];
-  for (const e of events) {
+  if (stages.includes('interactive')) for (const e of events) {
+    if (e.stage !== 'launch' && e.stage !== 'interactive') continue;
+    const start = launch.get(e.v);
+    if (start === null) continue; // Already sampled this visit.
     if (e.stage === 'launch') launch.set(e.v, e.t);
-    if (e.stage === 'interactive' && launch.has(e.v)) durations.push(e.t - launch.get(e.v)!);
+    else if (start !== undefined && e.t >= start) {
+      durations.push(e.t - start);
+      launch.set(e.v, null);
+    }
   }
   durations.sort((a, b) => a - b);
 
   return {
     overall: funnel(events, stages),
-    device: by((e) => e.device as Device),
+    device: by((e) => e.device),
     source: by((e) => e.source),
     build: by((e) => e.build ?? 'unknown'),
     launchToInteractive: { p50: quantile(durations, 0.5), p95: quantile(durations, 0.95), n: durations.length },

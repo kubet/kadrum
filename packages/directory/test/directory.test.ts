@@ -128,6 +128,21 @@ describe('directory', () => {
     expect(ext.overall.stages).toMatchObject({ impression: 1, outbound: 1, launch: null, interactive: null });
   });
 
+  it('samples time to interactive once per visit, only on SDK games', () => {
+    const game = d.store.creations.get('kadrum.example.dodge')!;
+    const visit = { c: game.id, v: 'repeat', device: 'desktop', source: 'direct' } as const;
+    const events: Event[] = [
+      { ...visit, stage: 'launch', t: 10 },
+      { ...visit, stage: 'interactive', t: 30 },
+      { ...visit, stage: 'launch', t: 100 },
+      { ...visit, stage: 'interactive', t: 150 },
+    ];
+    const m = metrics(game, events);
+    expect(m.overall.stages).toMatchObject({ launch: 1, interactive: 1 });
+    expect(m.launchToInteractive).toEqual({ n: 1, p50: 20, p95: 20 });
+    expect(metrics({ ...game, sdk: false }, events).launchToInteractive.n).toBe(0);
+  });
+
   it('accepts a signed release uploaded as tar.gz; the key owns the name', async () => {
     const game = await gameCopy('test.signed');
     const r = await upload(d.url, game, join(keys, 'a.pem'));
