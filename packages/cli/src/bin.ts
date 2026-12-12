@@ -29,8 +29,11 @@ const HELP = `kadrum <command> [dir] [options]
     --timeout <ms>         Wait for startup (default 15000)
   shots [dir]              Capture 1280×720 covers and update kadrum.json before pwa
     --at 5,60,110          Seconds into play, or use --count 1..6 for distinct frames
+    --input <sequence>     Timed actions after start: 0:down:640:360,0.5:move:800:360,1:up,2:press:Space
+    --save-to <dir>        Also save frames and listing order to a matching static source folder
     --format webp|png      Default: webp
   pwa [dir]                Add missing icons, manifest and head tags; refresh sw.js after edits
+    --refresh-icons        Replace the four standard PNG icons from icon.svg
   report [dir]             Compare all profiles   --run --play
   digest <dir>             Build digest
   serve <dir>              Serve an export with correct MIME types   --port
@@ -61,6 +64,9 @@ const args = () => parseArgs({
     creator: { type: 'string' },
     registry: { type: 'string' },
     at: { type: 'string' },
+    input: { type: 'string' },
+    'save-to': { type: 'string' },
+    'refresh-icons': { type: 'boolean' },
     count: { type: 'string' },
     format: { type: 'string' },
     help: { type: 'boolean', short: 'h' },
@@ -180,9 +186,9 @@ async function main(): Promise<number> {
       return 0;
     }
     case 'pwa': {
-      const r = await makePwa(dir);
+      const r = await makePwa(dir, { refreshIcons: !!o['refresh-icons'] });
       if (o.json) return print(r), 0;
-      print(`wrote   ${r.written.join(', ')}`);
+      if (r.written.length) print(`wrote   ${r.written.join(', ')}`);
       if (r.kept.length) print(`kept    ${r.kept.join(', ')}`);
       print(`precache ${r.precached.files} files, ${formatBytes(r.precached.bytes)} (excludes listing screenshots)\nnext    ${verify}`);
       return 0;
@@ -193,14 +199,18 @@ async function main(): Promise<number> {
       const r = await shots(dir, {
         timeoutMs,
         ...(at && { at }),
+        ...(o.input !== undefined && { input: o.input }),
+        ...(o['save-to'] !== undefined && { saveTo: o['save-to'] }),
         ...(o.count !== undefined && { count: Number(o.count) }),
         ...(o.format && { format: o.format }),
       });
       if (o.json) return print(r), 0;
       print(`wrote   ${r.files.join(', ')}${r.skipped ? `  (${r.skipped} near-identical frame${r.skipped === 1 ? '' : 's'} skipped)` : ''}`);
       print('updated kadrum.json "screenshots"');
+      if (o['save-to']) print(`saved   frames and listing in ${o['save-to']} for future builds`);
       if (!r.gameplayStart) print('note    generic input did not reach gameplay-start: look at the screenshots before publishing.');
-      else if (r.skipped) print('note    Try --at 5,60,110 to capture later moments.');
+      if (r.stopped) print(`note    ${r.stopped}`);
+      else if (r.skipped) print('note    Use --at with --input to pick moments during play.');
       print(`next    Review the frames. The first is the cover. Then run:\n        kadrum pwa ${target}\n        ${verify}`);
       return 0;
     }

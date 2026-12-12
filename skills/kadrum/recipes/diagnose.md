@@ -19,7 +19,7 @@ Run `kadrum check <export> --profile kadrum,pwa --run --play --json`. Start with
 | `runtime.not-ready` | `ready()` never called, or called before the SDK loads | Call it when the first screen accepts input |
 | `runtime.game-error capability_missing` | `required` lists something the host lacks | Move it to `optional` and degrade, or pick a host that provides it |
 | `network.forbidden` | External call under `gamesnacks` | Bundle the resource, or don't target that profile |
-| `runtime.no-gameplay` | Play doesn't start on tap/Space/Enter, or `gameplayStart()` never called | Start on those inputs; call `gameplayStart()` when play begins |
+| `runtime.no-gameplay` | A gesture didn't start play, or `gameplayStart()` was never called | After `ready()`, accept a tap, Space or Enter. The probe tries one control at a time and stops on `gameplay-start`; it doesn't keep playing. For later actions use `shots --input` (recipes/publish.md). |
 | `runtime.host-divergence` | Only one host reached ready | Compare `runtime.embedded` and `runtime.independent`; use the SDK instead of reading host globals |
 | `pwa.sw-stale`, `pwa.offline` | Files changed after `kadrum pwa`, or a request outside the export | `kadrum pwa <export>` after every build; bundle the file |
 | `pwa.manifest`, `pwa.icons`, `pwa.not-installable` | Missing or absolute manifest/icon paths | `kadrum pwa <export>`; keep paths relative |

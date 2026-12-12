@@ -1,6 +1,12 @@
 # Installable, offline, good on phones
 
-`kadrum pwa <export>` adds missing head tags, `manifest.webmanifest` and icons next to the entry HTML. It uses `icon.svg` with Chromium when available, otherwise generated icons. Edit the web manifest freely. After every build, rerun `pwa` to refresh `sw.js`; it precaches files under the entry folder except itself and listed screenshots. The `pwa` profile fails on a stale worker.
+`kadrum pwa <export>` adds missing head tags, `manifest.webmanifest` and icons next to the entry HTML. Edit the web manifest freely. After every build, rerun `pwa` to refresh `sw.js`; it precaches files under the entry folder except itself and listed screenshots. The `pwa` profile fails on a stale worker.
+
+## Change the install icon
+
+Put `icon.svg` next to the entry HTML. After changing it, run `kadrum pwa <export> --refresh-icons`. This **replaces** `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` and `apple-touch-icon.png`. Custom artwork needs Chromium; if rendering fails, the existing icons stay intact. For a built game, keep the SVG in the static source and run the command on the export.
+
+If you supply your own PNGs, omit the flag. Plain `pwa` keeps existing PNGs and fills only missing sizes, using the SVG when possible or a generated play mark otherwise. The starter icon needs no browser.
 
 ## Start fast
 
