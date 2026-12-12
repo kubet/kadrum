@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process';
 import { access, appendFile, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { check } from './check.js';
-import { address, identity } from './names.js';
+import { address, defaultKeyFile, identity } from './names.js';
 import { pack } from './tar.js';
 
 export interface Release {
@@ -27,16 +27,21 @@ export interface VerseOptions {
   home?: string;
 }
 
+async function checkedRelease(dir: string) {
+  const { diagnostics, manifest, digest } = await check(dir);
+  const error = diagnostics.find((d) => d.severity === 'error');
+  if (!manifest || !digest || error) {
+    throw new Error(`Cannot publish: ${error?.code} — ${error?.message} Run: kadrum check ${dir}`);
+  }
+  return { manifest, digest };
+}
+
 /**
  * Publishes an export folder with `verse deploy`. Verse stores it by hash under the signed name @<key>/<name>;
  * redeploying updates the same address. The Kadrum release record binds that address to the build digest.
  */
 export async function publishVerse(dir: string, options: VerseOptions): Promise<Release> {
-  const result = await check(dir, ['kadrum']);
-  const errors = result.diagnostics.filter((d) => d.severity === 'error');
-  if (errors.length || !result.manifest || !result.digest) {
-    throw new Error(`kadrum check failed (${errors.length} error(s)); fix them before publishing. Run: kadrum check ${dir}`);
-  }
+  const { manifest: m, digest } = await checkedRelease(dir);
   if (!/^[A-Za-z0-9._-]+$/.test(options.name)) throw new Error(`Invalid Verse app name "${options.name}".`);
   const keyFile = join(options.home ?? homedir(), '.verse', 'id', `${options.name}.txt`);
   if (!(await access(keyFile).then(() => true, () => false))) {
@@ -51,13 +56,12 @@ export async function publishVerse(dir: string, options: VerseOptions): Promise<
     const seen = addresses.map((a) => a[0]).join(', ') || 'none';
     throw new Error(`verse deploy did not report an address for "${options.name}" (saw: ${seen}):\n${out}`);
   }
-  const m = result.manifest;
   const release: Release = {
     target: 'verse',
     address,
     id: m.id,
     version: m.version,
-    digest: result.digest,
+    digest,
     protocol: m.kadrum,
     multiplayerCompat: m.multiplayer?.compat ?? null,
     publishedAt: new Date().toISOString(),
@@ -95,11 +99,15 @@ export async function publishDirectory(
   dir: string,
   options: DirectoryOptions,
 ): Promise<{ url: string; address: string; id: string; digest: string; keyCreated: boolean; diagnostics: unknown[] }> {
-  const result = await check(dir, ['kadrum']);
-  const errors = result.diagnostics.filter((d) => d.severity === 'error');
-  if (errors.length || !result.manifest || !result.digest) throw new Error(`kadrum check failed (${errors.length} error(s)); fix them before publishing. Run: kadrum check ${dir}`);
-  const me = await identity(options.keyFile);
-  const signed = me.sign({ name: result.manifest.id, seq: Date.now(), digest: result.digest, version: result.manifest.version });
+  if (!URL.canParse(options.url) || !/^https?:\/\//i.test(options.url)) throw new Error('--directory needs an HTTP or HTTPS URL.');
+  const { manifest, digest } = await checkedRelease(dir);
+  const keyFile = options.keyFile ?? defaultKeyFile();
+  const keyPath = relative(dir, keyFile);
+  if (!isAbsolute(keyPath) && keyPath !== '..' && !keyPath.startsWith(`..${sep}`)) {
+    throw new Error('Keep the private publishing key outside the export folder.');
+  }
+  const me = await identity(keyFile);
+  const signed = me.sign({ name: manifest.id, seq: Date.now(), digest, version: manifest.version });
   const body = await pack(dir);
   const res = await fetch(new URL('api/releases', options.url.endsWith('/') ? options.url : `${options.url}/`), {
     method: 'POST',
@@ -112,6 +120,9 @@ export async function publishDirectory(
     body,
   });
   const json = (await res.json().catch(() => ({}))) as { error?: string; creation?: { id: string; releases: { digest: string }[] }; diagnostics?: unknown[] };
+  if (res.status === 401 && json.error === 'unauthorized') {
+    throw new Error('Directory refused the upload (401). Set KADRUM_TOKEN to the token from the directory administrator.');
+  }
   if (!res.ok || !json.creation) throw new Error(`Directory refused the upload (${res.status}): ${json.error ?? 'no reason given'}`);
   return {
     url: new URL(`c/${encodeURIComponent(json.creation.id)}`, res.url.replace(/api\/releases$/, '')).href,

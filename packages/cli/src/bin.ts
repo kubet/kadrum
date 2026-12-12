@@ -1,35 +1,37 @@
 #!/usr/bin/env node
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { check, type Diagnostic } from './check.js';
+import { check, networkAtRuntime, type CheckResult, type Diagnostic } from './check.js';
 import { digest, formatBytes } from './files.js';
 import { init } from './init.js';
 import { inspect } from './inspect.js';
-import { PROFILES } from './profiles.js';
-import { makePwa } from './pwa.js';
 import { create, SKILL_DIR } from './new.js';
+import { PROFILES } from './profiles.js';
 import { publishDirectory, publishVerse } from './publish.js';
-import { report, reportMarkdown } from './report.js';
-import { run, type RunResult } from './run.js';
+import { makePwa } from './pwa.js';
+import { releaseReport, reportMarkdown } from './report.js';
+import { run } from './run.js';
 import { serve } from './serve.js';
 import { shots } from './shots.js';
 
 const HELP = `kadrum <command> [dir] [options]
 
-  inspect [dir]            Detect engine, build, export folder; suggest a recipe
-  new <dir>                Create a playable, integrated, installable game   --id --name
-  skill [--path]           Print the agent guide (SKILL.md and recipes), or the folder holding it
+  new <dir>                Create a playable offline game   --id <id> --name "My Game"
+  inspect [dir]            Find the engine, build command, export and guide section
+  skill [--path]           Print the guide and recipes, or their installed folder
   init [dir]               Write kadrum.json into an existing project   --id --name --entry --force
-  check <dir>              Static checks on an export
-                             --profile ${Object.keys(PROFILES).join('|')} (comma-separated)
-                             --run          also launch it in headless Chromium (standalone + embedded)
-                             --play         with --run: send generic input, expect gameplay-start
-                             --url <url>    run against a deployed build instead of serving <dir>
-  shots <dir>              Play the export in Chromium at 1280x720 and save up to 3 distinct frames from the first 6 s to
-                           screenshots/1.webp..; lists them in kadrum.json "screenshots". Run before \`kadrum pwa\`.
-                           [--at 5,60,110] seconds into play (keeps every frame)  [--count n]  [--format png]
-  pwa <dir>                Make an export installable and offline: web manifest + icons (if missing),
-                           service worker precaching the export (always regenerated), head tags. Run after each build.
-  report <dir>             Release report for all profiles   --run
+  check [dir]              Check an export; default profile: kadrum
+    --profile <list>       Comma-separated: ${Object.keys(PROFILES).join(', ')}
+    --run                  Test standalone and in both hosts; add profile pwa for offline
+    --play                 Also send input and check gameplay-start (implies --run)
+    --url <url>            Run against a deployed build instead of serving the export
+    --timeout <ms>         Wait for startup (default 15000)
+  shots [dir]              Capture 1280×720 covers and update kadrum.json before pwa
+    --at 5,60,110          Seconds into play, or use --count 1..6 for distinct frames
+    --format webp|png      Default: webp
+  pwa [dir]                Add missing icons, manifest and head tags; refresh sw.js after edits
+  report [dir]             Compare all profiles   --run --play
   digest <dir>             Build digest
   serve <dir>              Serve an export with correct MIME types   --port
   publish <dir> --directory <url> [--creator "person's name"] [--token t]   (token also from KADRUM_TOKEN)
@@ -38,7 +40,7 @@ const HELP = `kadrum <command> [dir] [options]
   --json                   Machine-readable output
 `;
 
-const { values: o, positionals } = parseArgs({
+const args = () => parseArgs({
   allowPositionals: true,
   options: {
     json: { type: 'boolean' },
@@ -64,41 +66,37 @@ const { values: o, positionals } = parseArgs({
     help: { type: 'boolean', short: 'h' },
   },
 });
-const [command, dir = '.'] = positionals;
 const print = (v: unknown) => console.log(typeof v === 'string' ? v : JSON.stringify(v, null, 2));
 
 function format(d: Diagnostic): string {
-  const where = d.file ? `${d.file}${d.line ? `:${d.line}` : ''}` : '';
-  const head = `${d.severity.padEnd(8)}${d.code.padEnd(26)}${where}${d.profile ? `  [${d.profile}]` : ''}`;
-  return [head, `        ${d.message}`, d.evidence ? `        > ${d.evidence}` : '', d.fix ? `        fix: ${d.fix}` : '']
-    .filter(Boolean)
-    .join('\n');
-}
-
-/** Profiles that forbid network judge what the build actually requested, not only what is written in it. */
-function networkAtRuntime(external: string[], profiles: string[]): Diagnostic[] {
-  if (!external.length) return [];
-  const hosts = [...new Set(external.map((u) => new URL(u).host))];
-  const strict = profiles.filter((p) => PROFILES[p]?.network === 'forbidden');
-  if (!strict.length) {
-    return [{ code: 'runtime.external', severity: 'info', message: `Requested ${external.length} URL(s) on other origins: ${hosts.join(', ')}.` }];
-  }
-  return strict.flatMap((profile) =>
-    external.map((u) => ({ code: 'network.forbidden', severity: 'error' as const, profile, message: `Requested ${u} at runtime.`, fix: 'Bundle the resource into the export, or drop this destination.' })),
-  );
+  const where = d.file ? ` ${d.file}${d.line ? `:${d.line}` : ''}` : '';
+  const head = `${d.severity} ${d.code}${where}${d.profile ? ` [${d.profile}]` : ''}: ${d.message}`;
+  return [head, d.evidence && `  > ${d.evidence}`, d.fix && `  fix: ${d.fix}`].filter(Boolean).join('\n');
 }
 
 function summary(diagnostics: Diagnostic[]): string {
-  const n = (s: string) => diagnostics.filter((d) => d.severity === s).length;
-  return `${n('error')} error(s), ${n('warning')} warning(s), ${n('info')} info`;
+  const counts = { error: 0, warning: 0, info: 0 };
+  for (const d of diagnostics) counts[d.severity]++;
+  return Object.entries(counts).filter(([, n]) => n).map(([s, n]) => `${n} ${s}${n === 1 || s === 'info' ? '' : 's'}`).join(', ');
 }
 
 async function main(): Promise<number> {
+  const { values: o, positionals } = args();
+  const [command, dir = '.'] = positionals;
   if (!command || o.help) return print(HELP), 0;
-  const timeoutMs = o.timeout ? Number(o.timeout) : undefined;
-  const profiles = (o.profile ?? 'kadrum').split(',').map((s) => s.trim());
-  const runtime = async (entry?: string): Promise<RunResult> =>
-    run({ dir, play: !!o.play, pwa: profiles.includes('pwa'), ...(entry ? { entry } : {}), ...(o.url ? { url: o.url } : {}), ...(timeoutMs ? { timeoutMs } : {}) });
+  if (positionals.length > 2) throw new Error(`Unexpected argument "${positionals[2]}". Pass one export folder.`);
+  const timeoutMs = Number(o.timeout ?? 15000);
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) throw new Error('--timeout must be a positive integer in milliseconds.');
+  if (o.url !== undefined && (!URL.canParse(o.url) || !/^https?:\/\//i.test(o.url))) throw new Error('--url needs an HTTP or HTTPS URL.');
+  const target = /^[\w./-]+$/.test(dir) ? dir : `'${dir.replaceAll("'", "'\\''")}'`;
+  const verify = `kadrum check ${target} --profile kadrum,pwa --run --play`;
+  const names = { ...(o.id !== undefined && { id: o.id }), ...(o.name !== undefined && { name: o.name }) };
+  const runtime = async (result: CheckResult) => {
+    if (!o.url && !o.run && !o.play) return null;
+    if (!o.url && result.diagnostics.some((d) => d.code === 'export.missing' || d.code === 'entry.missing')) return null;
+    const entry = result.manifest?.entry;
+    return run({ dir, timeoutMs, play: !!o.play, pwa: result.profiles.includes('pwa'), ...(entry && { entry }), ...(o.url && { url: o.url }) });
+  };
 
   switch (command) {
     case 'inspect': {
@@ -113,23 +111,31 @@ async function main(): Promise<number> {
           `static:    ${r.staticDir ?? 'unknown'}  (kadrum.json goes here)`,
           `manifest:  ${r.manifest ?? 'missing'}`,
           `sdk:       ${r.sdk ? 'integrated' : 'not integrated'}`,
-          `recipe:    ${r.recipe}  (skills/kadrum/recipes/${r.recipe}.md)`,
+          `recipe:    ${r.recipe} (run kadrum skill, see recipes/${r.recipe}.md)`,
         ].join('\n'),
       );
       return 0;
     }
     case 'init': {
-      const r = await init(dir, { ...(o.id ? { id: o.id } : {}), ...(o.name ? { name: o.name } : {}), ...(o.entry ? { entry: o.entry } : {}), force: !!o.force });
+      const r = await init(dir, { ...names, ...(o.entry !== undefined && { entry: o.entry }), force: !!o.force });
       print(o.json ? r : `wrote ${r.path}`);
       return 0;
     }
+    case 'report':
     case 'check': {
+      const profiles = command === 'report' ? Object.keys(PROFILES) : [...new Set((o.profile ?? 'kadrum').split(',').map((s) => s.trim()))];
       const r = await check(dir, profiles);
-      const rt = o.run || o.url || o.play ? await runtime(r.manifest?.entry) : null;
-      const diagnostics = [...r.diagnostics, ...(rt?.diagnostics ?? []), ...(rt ? networkAtRuntime(rt.external, profiles) : [])];
+      const rt = await runtime(r);
+      if (command === 'report') {
+        const result = releaseReport(r, rt);
+        print(o.json ? result : reportMarkdown(result));
+        return result.unresolved.length ? 1 : 0;
+      }
+      const diagnostics = r.diagnostics;
+      if (rt) diagnostics.push(...rt.diagnostics, ...networkAtRuntime(rt.external, profiles));
       const ok = !diagnostics.some((d) => d.severity === 'error');
       if (o.json) return print({ ...r, ok, runtime: rt, diagnostics }), ok ? 0 : 1;
-      print(`${r.digest ?? ''}  ${r.files} files, ${formatBytes(r.size.total)} total, ~${formatBytes(r.size.initialEstimate)} initial (estimate)`);
+      if (r.digest) print(`${r.files} files, ${formatBytes(r.size.total)} total, ~${formatBytes(r.size.initialEstimate)} initial  ${r.digest}`);
       const ms = (v: number | null) => (v === null ? 'unknown' : `${Math.round(v)} ms`);
       if (rt) {
         print(`@kadrum/host:      hello ${ms(rt.embedded.hello)}, ready ${ms(rt.embedded.ready)}`);
@@ -141,37 +147,32 @@ async function main(): Promise<number> {
           print(`pwa:               service worker ${rt.pwa.serviceWorker ? 'active' : 'none'}, installable ${installable}, offline load ${ms(rt.pwa.offlineLoad)}`);
         }
       }
-      print('');
       // Group repeats of one code in one file: show two, count the rest. --json keeps everything.
-      const groups = new Map<string, Diagnostic[]>();
-      for (const d of diagnostics) groups.set(`${d.code}\0${d.file ?? ''}\0${d.profile ?? ''}`, [...(groups.get(`${d.code}\0${d.file ?? ''}\0${d.profile ?? ''}`) ?? []), d]);
-      for (const g of groups.values()) {
-        for (const d of g.slice(0, 2)) print(format(d) + '\n');
-        if (g.length > 2) print(`        … ${g.length - 2} more ${g[0]!.code} in ${g[0]!.file ?? 'this build'} (see --json)\n`);
+      const groups = new Map<string, number>();
+      let hidden = 0;
+      for (const d of diagnostics) {
+        const key = `${d.code}\0${d.file ?? ''}\0${d.profile ?? ''}`;
+        const count = groups.get(key) ?? 0;
+        if (count < 2) print(format(d));
+        else hidden++;
+        groups.set(key, count + 1);
       }
-      print(`${ok ? 'PASS' : 'FAIL'}  ${summary(diagnostics)}  [profile: ${profiles.join(', ')}]`);
+      if (hidden) print(`… ${hidden} more findings (see --json)`);
+      print(`${ok ? 'PASS' : 'FAIL'}  [${profiles.join(', ')}]${diagnostics.length ? `  ${summary(diagnostics)}` : ''}`);
       return ok ? 0 : 1;
-    }
-    case 'report': {
-      const base = await check(dir, ['web']);
-      const r = await report(dir, o.run ? await runtime(base.manifest?.entry) : null);
-      print(o.json ? r : reportMarkdown(r));
-      return r.unresolved.length ? 1 : 0;
     }
     case 'new': {
       if (!positionals[1]) throw new Error('Usage: kadrum new <dir> [--id my-game] [--name "My Game"]');
-      const r = await create(dir, { ...(o.id ? { id: o.id } : {}), ...(o.name ? { name: o.name } : {}) });
+      const r = await create(dir, names);
       if (o.json) return print(r), 0;
-      print(`created ${r.name} (${r.id}) in ${r.dir}\n        ${r.files.join(' ')}\n\nnext    kadrum check ${r.dir} --profile kadrum,pwa --run --play\n        kadrum serve ${r.dir}   then open http://127.0.0.1:8080/`);
+      print(`Created ${r.name} (${r.id}) in ${r.dir}. Edit game.js, then run:\n  kadrum pwa ${target}\n  ${verify}\n  kadrum serve ${target}`);
       return 0;
     }
     case 'skill': {
       if (o.path) return print(SKILL_DIR), 0;
-      const { readdir, readFile } = await import('node:fs/promises');
-      const { join } = await import('node:path');
       const parts = [await readFile(join(SKILL_DIR, 'SKILL.md'), 'utf8')];
       for (const sub of ['recipes', 'engines']) {
-        for (const f of (await readdir(join(SKILL_DIR, sub)).catch(() => [])).sort()) {
+        for (const f of (await readdir(join(SKILL_DIR, sub))).sort()) {
           parts.push(`\n---\n<!-- ${sub}/${f} -->\n${await readFile(join(SKILL_DIR, sub, f), 'utf8')}`);
         }
       }
@@ -183,36 +184,37 @@ async function main(): Promise<number> {
       if (o.json) return print(r), 0;
       print(`wrote   ${r.written.join(', ')}`);
       if (r.kept.length) print(`kept    ${r.kept.join(', ')}`);
-      print(`precache ${r.precached.files} files, ${formatBytes(r.precached.bytes)} (store screenshots are not cached)\nnext    kadrum check ${dir} --profile kadrum,pwa --run --play`);
+      print(`precache ${r.precached.files} files, ${formatBytes(r.precached.bytes)} (excludes listing screenshots)\nnext    ${verify}`);
       return 0;
     }
     case 'shots': {
-      const at = o.at?.split(',').map((x) => Number(x.trim()) * 1000);
-      if (at?.some((t) => !Number.isFinite(t) || t < 0)) throw new Error('--at takes seconds into play, e.g. --at 5,60,110');
-      if (o.format && o.format !== 'webp' && o.format !== 'png') throw new Error('--format is webp or png');
+      const at = o.at?.split(',').map((x) => x.trim() ? Number(x) * 1000 : NaN);
+      if (o.format !== undefined && o.format !== 'webp' && o.format !== 'png') throw new Error('--format is webp or png');
       const r = await shots(dir, {
-        ...(timeoutMs ? { timeoutMs } : {}),
-        ...(at ? { at } : {}),
-        ...(o.count ? { count: Number(o.count) } : {}),
-        ...(o.format ? { format: o.format as 'webp' | 'png' } : {}),
+        timeoutMs,
+        ...(at && { at }),
+        ...(o.count !== undefined && { count: Number(o.count) }),
+        ...(o.format && { format: o.format }),
       });
       if (o.json) return print(r), 0;
       print(`wrote   ${r.files.join(', ')}${r.skipped ? `  (${r.skipped} near-identical frame${r.skipped === 1 ? '' : 's'} skipped)` : ''}`);
       print('updated kadrum.json "screenshots"');
       if (!r.gameplayStart) print('note    generic input did not reach gameplay-start: look at the screenshots before publishing.');
-      else if (!o.at && r.files.length < 3) print('note    the game looked the same for 12 s under generic input: try --at with later moments, e.g. --at 5,60,110.');
-      print(`next    kadrum pwa ${dir}   (installable games: kadrum.json changed, so sw.js is stale)\n        kadrum check ${dir} --profile kadrum,pwa --run --play`);
+      else if (r.skipped) print('note    Try --at 5,60,110 to capture later moments.');
+      print(`next    Review the frames. The first is the cover. Then run:\n        kadrum pwa ${target}\n        ${verify}`);
       return 0;
     }
-    case 'digest':
+    case 'digest': {
       print(await digest(dir));
       return 0;
+    }
     case 'serve': {
       const s = await serve(dir, o.port ? Number(o.port) : 8080);
       print(`serving ${dir} at ${s.url}`);
-      return new Promise(() => {});
+      return 0;
     }
     case 'publish': {
+      if (o.directory && o.verse) throw new Error('Choose one publishing target: --directory or --verse.');
       if (o.directory) {
         const token = o.token ?? process.env.KADRUM_TOKEN;
         const r = await publishDirectory(dir, { url: o.directory, ...(token ? { token } : {}), ...(o.creator ? { creator: o.creator } : {}) });
@@ -226,15 +228,14 @@ async function main(): Promise<number> {
       return 0;
     }
     default:
-      print(HELP);
-      return 2;
+      throw new Error(`Unknown command "${command}". Run kadrum --help.`);
   }
 }
 
 main().then(
-  (code) => process.exit(code),
+  (code) => { process.exitCode = code; },
   (e: Error) => {
     console.error(`kadrum: ${e.message}`);
-    process.exit(2);
+    process.exitCode = 2;
   },
 );
