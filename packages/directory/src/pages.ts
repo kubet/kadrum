@@ -123,7 +123,7 @@ export function homePage(cards: Card[], origin: string) {
   if (fresh.length) body += row(fresh, `<h2>New</h2><a class="more" href="/games">All games ${glyph('arrow')}</a>`);
   for (const k of CATEGORIES) {
     const list = shelves.get(k);
-    if (list) body += row(list, `<h2><a href="/category/${k}">${labels[k]} ${glyph('arrow')}</a></h2>`);
+    if (list) body += row(list, `<h2><a href="/category/${k}">${glyph(k)}${labels[k]} ${glyph('arrow')}</a></h2>`);
   }
   return layout('Store', body, { section: 'store' });
 }

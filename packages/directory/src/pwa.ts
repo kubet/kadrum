@@ -6,9 +6,10 @@ import { favicon, rock } from './brand.js';
 export const themeColor = rock;
 
 const icons = [192, 512].map((size) => ({ src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png', purpose: 'any maskable' }));
-// The game module is cached on first use, not when installing from a listing.
-const shell = ['/', '/assets/style.css', '/assets/client.js', '/manifest.webmanifest', '/icon.svg', ...icons.map(({ src }) => src)];
-const worker = String.raw`const CACHE = 'kadrum-directory-shell-v3';
+const stone = ['basalt', 'herd', 'opening', 'threshold', 'earth', 'gold'].map((name) => `/assets/${name}.webp`);
+// Keep the game module out of the installation; cache it on first play.
+const shell = ['/', '/assets/style.css', '/assets/client.js', ...stone, '/manifest.webmanifest', '/icon.svg', ...icons.map(({ src }) => src)];
+const worker = String.raw`const CACHE = 'kadrum-directory-shell-v4';
 const SHELL = ${JSON.stringify(shell)};
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -61,6 +62,10 @@ export async function pwaAssets(css: string) {
   for (const src of [...icons.map((i) => i.src), '/preview.png']) {
     assets.set(src, asset('image/png', await readFile(new URL(`./brand${src}`, import.meta.url))));
   }
+  await Promise.all(stone.map(async (src) => {
+    const body = await readFile(new URL(`./brand/${src.slice('/assets/'.length)}`, import.meta.url));
+    assets.set(src, asset('image/webp', body));
+  }));
   await Promise.all(['client', 'game'].map(async (name) => {
     const body = await readFile(new URL(`./${name}.bundle.js`, import.meta.url)).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
