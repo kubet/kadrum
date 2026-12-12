@@ -190,6 +190,13 @@ describe('setJsonField', () => {
     expect(setJsonField('{\n\t"id": "a"\n}', 'screenshots', ['a.png'])).toBe('{\n\t"id": "a",\n\t"screenshots": ["a.png"]\n}');
   });
 
+  it('preserves CRLF and updates the effective value of duplicate or escaped keys', () => {
+    const text = '{\r\n  "id": "x"\r\n}\r\n';
+    expect(setJsonField(text, 'screenshots', [])).toBe('{\r\n  "id": "x",\r\n  "screenshots": []\r\n}\r\n');
+    const duplicate = '{"screenshots":[],"screensh\\u006fts" : ["old.png"]}';
+    expect(JSON.parse(setJsonField(duplicate, 'screenshots', shots)).screenshots).toEqual(shots);
+  });
+
   it('replaces an existing value in place and ignores nested keys and look-alike strings', () => {
     const text = `{
   "id": "a",
