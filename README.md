@@ -30,6 +30,7 @@ Kadrum hosts static games only: a release is a folder of files served as is, at 
 | [`eval/`](eval) | Agents make games from one-paragraph briefs, with and without Kadrum; strict acceptance |
 | [`e2e/`](e2e) | Browser end-to-end tests |
 | [`examples/canvas-game`](examples/canvas-game) | Reference game, no build step |
+| [`examples/3d-game`](examples/3d-game) | Glide: 3D canyon flyer in raw WebGL2, installable PWA, no build step |
 
 ## Develop
 

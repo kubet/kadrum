@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc -b && node scripts/bundle.mjs",
     "test": "vitest run",
-    "check:example": "node packages/cli/dist/bin.js check examples/canvas-game",
+    "check:example": "node packages/cli/dist/bin.js check examples/canvas-game && node packages/cli/dist/bin.js check examples/3d-game --profile kadrum,pwa",
     "verify": "pnpm build && pnpm test && vitest run -c vitest.e2e.config.ts && pnpm check:example",
     "demo": "pnpm build && node scripts/demo.mjs",
     "e2e": "pnpm build && vitest run -c vitest.e2e.config.ts",
