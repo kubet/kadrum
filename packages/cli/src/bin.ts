@@ -15,33 +15,42 @@ import { run } from './run.js';
 import { serve } from './serve.js';
 import { shots } from './shots.js';
 
-const HELP = `kadrum <command> [dir] [options]
-
-  new <dir>                Create a playable offline game   --id <id> --name "My Game"
-  inspect [dir]            Find the engine, build command, export and guide section
-  skill [--path]           Print the guide and recipes, or their installed folder
-  init [dir]               Write kadrum.json into an existing project   --id --name --entry --force
-  check [dir]              Check an export; default profile: kadrum
-    --profile <list>       Comma-separated: ${Object.keys(PROFILES).join(', ')}
-    --run                  Test standalone and in both hosts; add profile pwa for offline
+function help(command?: string): string {
+  const timeout = '    --timeout <ms>         Wait for startup (default 15000)';
+  const runtime = `    --run                  Test standalone and in both hosts${command === 'report' ? ' plus offline' : '; add profile pwa for offline'}
     --play                 Also send input and check gameplay-start (implies --run)
     --url <url>            Run against a deployed build instead of serving the export
-    --timeout <ms>         Wait for startup (default 15000)
-  shots [dir]              Capture 1280×720 covers and update kadrum.json before pwa
-    --at 5,60,110          Seconds into play, or use --count 1..6 for distinct frames
+${timeout}`;
+  const commands = [
+    'new <dir>                Create a playable offline game   --id <id> --name "My Game"',
+    'inspect [dir]            Find the engine, build command, export and guide section',
+    'skill [--path]           Print the guide and recipes, or their installed folder',
+    'init [dir]               Write kadrum.json into an existing project   --id --name --entry --force',
+    `check [dir]              Check an export; default profile: kadrum
+    --profile <list>       Comma-separated: ${Object.keys(PROFILES).join(', ')}
+${runtime}`,
+    `shots [dir]              Capture 1280×720 covers and update kadrum.json before pwa
+    --at 5,1.5,60          Seconds in listing order, cover first; or --count 1..6 for distinct frames
     --input <sequence>     Timed actions after start: 0:down:640:360,0.5:move:800:360,1:up,2:press:Space
     --save-to <dir>        Also save frames and listing order to a matching static source folder
     --format webp|png      Default: webp
-  pwa [dir]                Add missing icons, manifest and head tags; refresh sw.js after edits
-    --refresh-icons        Replace the four standard PNG icons from icon.svg
-  report [dir]             Compare all profiles   --run --play
-  digest <dir>             Build digest
-  serve <dir>              Serve an export with correct MIME types   --port
-  publish <dir> --directory <url> [--creator "person's name"] [--token t]   (token also from KADRUM_TOKEN)
-  publish <dir> --verse <name> [--registry host:port]
-
-  --json                   Machine-readable output
-`;
+${timeout}`,
+    `pwa [dir]                Add missing icons, manifest and head tags; refresh sw.js after edits
+    --refresh-icons        Replace the four standard PNG icons from icon.svg`,
+    `report [dir]             Compare all profiles${command ? `\n${runtime}` : '   --run --play'}`,
+    'digest <dir>             Build digest',
+    'serve <dir>              Serve an export with correct MIME types   --port',
+    `publish <dir> --directory <url> [--creator "person's name"] [--token t]   (token also from KADRUM_TOKEN)`,
+    'publish <dir> --verse <name> [--registry host:port]',
+  ];
+  const json = '    --json                 Machine-readable output';
+  if (!command) return `kadrum <command> [dir] [options]\n\n  ${commands.join('\n  ')}\n\n${json}`;
+  const usage = commands.filter(line => line.startsWith(`${command} `));
+  if (!usage.length) throw new Error(`Unknown command "${command}". Run kadrum --help.`);
+  const lines = usage.map(line => `kadrum ${line}`);
+  if (!['skill', 'digest', 'serve'].includes(command)) lines.push(json);
+  return lines.join('\n');
+}
 
 const args = () => parseArgs({
   allowPositionals: true,
@@ -89,7 +98,7 @@ function summary(diagnostics: Diagnostic[]): string {
 async function main(): Promise<number> {
   const { values: o, positionals } = args();
   const [command, dir = '.'] = positionals;
-  if (!command || o.help) return print(HELP), 0;
+  if (!command || o.help) return print(help(command)), 0;
   if (positionals.length > 2) throw new Error(`Unexpected argument "${positionals[2]}". Pass one export folder.`);
   const timeoutMs = Number(o.timeout ?? 15000);
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) throw new Error('--timeout must be a positive integer in milliseconds.');

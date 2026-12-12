@@ -19,6 +19,22 @@ afterEach(async () => {
 const bin = fileURLToPath(new URL('../dist/bin.js', import.meta.url));
 const cli = (...args: string[]) => spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8' });
 
+it('shows only relevant options for command help, including both publishing forms', () => {
+  const shotsHelp = cli('shots', '--help');
+  expect(shotsHelp.status).toBe(0);
+  expect(shotsHelp.stdout).toContain('--input');
+  expect(shotsHelp.stdout).toContain('--timeout');
+  expect(shotsHelp.stdout).not.toContain('--refresh-icons');
+  const publishHelp = cli('publish', '-h').stdout;
+  expect(publishHelp).toContain('--directory');
+  expect(publishHelp).toContain('--verse');
+  expect(publishHelp).not.toContain('--profile');
+  const all = cli('--help').stdout;
+  expect(all).toContain('--profile');
+  expect(all).toContain('--refresh-icons');
+  expect(cli('typo', '--help').status).toBe(2);
+});
+
 it('prints a short usage error and exits before touching files or publishing', () => {
   for (const [args, reason] of [
     [['check', '--typo'], '--typo'],
