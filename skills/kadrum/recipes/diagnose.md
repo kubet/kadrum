@@ -1,6 +1,8 @@
 # Diagnose
 
-Run `kadrum check <export> --run --json`. Each diagnostic has `code`, `file`, `line`, `evidence`, `fix`. Fix errors first, in this order:
+Run `kadrum check <export> --profile kadrum,pwa --run --play --json`. Start with `diagnostics`: each has a `code`, `severity` and `message`, sometimes a file, line, evidence or suggested fix. Resolve errors first.
+
+`kadrum report <export> --run --play` compares the static checks for every profile. Read **Unresolved** for runtime failures too. A game that needs network access can pass `kadrum` but fail `gamesnacks`.
 
 | Code | Usual cause | Fix at the source, not in the export |
 |---|---|---|
@@ -18,8 +20,8 @@ Run `kadrum check <export> --run --json`. Each diagnostic has `code`, `file`, `l
 | `runtime.game-error capability_missing` | `required` lists something the host lacks | Move it to `optional` and degrade, or pick a host that provides it |
 | `network.forbidden` | External call under `gamesnacks` | Bundle the resource, or don't target that profile |
 | `runtime.no-gameplay` | Play doesn't start on tap/Space/Enter, or `gameplayStart()` never called | Start on those inputs; call `gameplayStart()` when play begins |
-| `runtime.host-divergence` | Works in one host only: relies on something outside the protocol | Compare the two hosts' messages (`--json`) |
+| `runtime.host-divergence` | Only one host reached ready | Compare `runtime.embedded` and `runtime.independent`; use the SDK instead of reading host globals |
 | `pwa.sw-stale`, `pwa.offline` | Files changed after `kadrum pwa`, or a request outside the export | `kadrum pwa <export>` after every build; bundle the file |
 | `pwa.manifest`, `pwa.icons`, `pwa.not-installable` | Missing or absolute manifest/icon paths | `kadrum pwa <export>`; keep paths relative |
 
-Re-run after each fix. Never silence a check by editing the export folder directly: the next build overwrites it.
+Re-run after each fix. If a build step generates your export, fix the source or build settings so the next build keeps the change.

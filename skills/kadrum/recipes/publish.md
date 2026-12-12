@@ -5,7 +5,7 @@
 3. `kadrum pwa <export>` (after `shots` and any edit to `kadrum.json`: otherwise `sw.js` is stale), then `kadrum check <export> --profile kadrum,pwa --run --play` until PASS.
 4. Choose targets and check each: `kadrum check <export> --profile kadrum,pwa,poki,crazygames,gamesnacks`. A game that needs network can't target `gamesnacks`; say so instead of stripping features.
 5. Ship:
-   - Kadrum directory: `kadrum publish <export> --directory <url> --creator "<the person's name>"`. The creator is the person or team publishing, shown as "By …" on the game page: ask the user for it. Never put your own name, the agent's name or a model name there. Signs the release with `~/.kadrum/key.pem` (created on first publish; tell the user to back it up). Prints the address `@<key>/<id>`; the key owns that name from then on.
+   - Kadrum directory: `kadrum publish <export> --directory <url> --creator "<person or team>"`. Confirm the display credit with the publisher. For a curated directory, set `KADRUM_TOKEN` in the environment. Back up `~/.kadrum/key.pem` after the first publish. This private key owns the printed address `@<key>/<id>`; keep it secret and reuse it for updates.
    - Verse: `kadrum publish <export> --verse <app-name>` (needs `verse init app <app-name>` once).
    - Any static host: upload the export folder as is. It installs and plays offline from any sub-path.
 6. Hand back: the address or URL, the digest, and any profile that fails.

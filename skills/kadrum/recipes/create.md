@@ -7,4 +7,16 @@
 5. Save progress locally first (`localStorage`), and to host `storage` when granted.
 6. Loop: change → `kadrum pwa <dir>` → `kadrum check <dir> --profile kadrum,pwa --run --play` → play it in `kadrum serve <dir>` at 390×844 and 1280×720.
 
-Larger games: a Vite or engine project is fine. Set relative asset paths (engines/vite.md), run `kadrum pwa` on the build output after each build, and keep `kadrum.json` and `kadrum.min.js` in the output (Vite: put them in `public/`).
+## Integrate an existing game
+
+For a bundler, install `@kadrum/sdk` and import from it. For a plain export, copy `kadrum.min.js` from a fresh `kadrum new` game next to the entry HTML. Match the id and capabilities in `kadrum.json`:
+
+```js
+import { kadrum } from './kadrum.min.js';
+const k = kadrum({ id: 'my-game', optional: ['storage'] });
+k.on('pause', pause);
+k.on('resume', resume);
+k.ready(); // after installing input handlers
+```
+
+Call `k.gameplayStart()` when a round begins and `k.gameplayStop()` when it pauses or ends. See recipes/diagnose.md for check failures.

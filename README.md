@@ -6,12 +6,13 @@ The test: **the same unchanged build runs standalone, inside Kadrum's host, insi
 
 ```sh
 kadrum new my-game                                        # playable, integrated, installable template
+kadrum shots my-game                                      # capture covers and update kadrum.json
+kadrum pwa my-game                                        # refresh the offline cache after edits
 kadrum check my-game --profile kadrum,pwa --run --play    # both hosts, gameplay, installability, offline
-kadrum shots my-game                                      # 1280x720 screenshots for the listing
 kadrum publish my-game --directory https://kadrum.example # signed release: @<your-key>/my-game
 ```
 
-Agents get the guide with `kadrum skill`.
+Install outside the export with `npm install -D @kadrum/cli playwright-core` and run `npx playwright-core install chromium` if Chrome is not installed. For a local install use `npx kadrum` in place of `kadrum`. `kadrum skill` prints the guide.
 
 Kadrum hosts static games only: a release is a folder of files served as is, at `play.<directory>/<id>/` (latest) and `play.<directory>/sha256-<digest>/` (pinned). Nothing a creator uploads runs on the server; games with their own backend are listed by URL.
 

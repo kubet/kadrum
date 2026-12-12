@@ -1,6 +1,6 @@
 # Installable, offline, good on phones
 
-`kadrum pwa <export>` writes what installing needs: `manifest.webmanifest` (from `kadrum.json`; edit it freely afterwards), icons (rendered from `icon.svg`, placeholders without one), the head tags, and `sw.js`, which precaches every file of the export and serves it cache-first. Rerun it after every build; it only regenerates `sw.js` and fills in what is missing. The `pwa` profile fails on a stale `sw.js`.
+`kadrum pwa <export>` adds missing head tags, `manifest.webmanifest` and icons next to the entry HTML. It uses `icon.svg` with Chromium when available, otherwise generated icons. Edit the web manifest freely. After every build, rerun `pwa` to refresh `sw.js`; it precaches files under the entry folder except itself and listed screenshots. The `pwa` profile fails on a stale worker.
 
 ## Start fast
 
@@ -20,9 +20,9 @@
 
 ## Stay correct offline
 
-- Never fetch from another origin. The checker lists every request a run made and fails `pwa` on any file missing offline.
+- Keep dependencies local. `--run` reports external origins; the offline probe checks the reload and same-origin requests, not every level or player action.
 - Version saved data (`{ v: 1, ... }`) so an update can read an older save.
-- Updates: the new `sw.js` installs in the background and takes over on the next launch. Do not reload a running game to apply it.
+- Updates: the generated worker activates when the new cache is ready. Do not force a reload in the middle of play.
 
 ## Check
 

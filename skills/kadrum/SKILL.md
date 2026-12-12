@@ -1,6 +1,6 @@
 ---
 name: kadrum
-description: Make browser games that run anywhere from one build: top-level, embedded in any Kadrum host, and installed as an offline app (PWA). Use when asked to make, finish, fix or publish a web game, or to make a game installable, offline-capable or Kadrum-compatible.
+description: Create, check, repair or publish a browser game that runs standalone, embedded in a Kadrum host and installed offline as a PWA from the same export.
 ---
 
 # Kadrum
@@ -9,14 +9,18 @@ One export folder, no server code. The same files run top-level, inside `@kadrum
 
 ## Start
 
+Use Node 22.18 or newer. If the CLI isn't on PATH, install it in a working folder **outside** the game export. Prefix the commands below with `npx` for a local install.
+
 ```sh
-kadrum new <dir>                                         # playable, integrated, installable template
-kadrum check <dir> --profile kadrum,pwa --run --play     # passes as created
+npm install -D @kadrum/cli playwright-core
+npx playwright-core install chromium   # skip if Chrome is installed
+npx kadrum new my-game
+npx kadrum check my-game --profile kadrum,pwa --run --play
 ```
 
-Then build the game in `<dir>`: recipes/create.md. Make it good on phones and offline: recipes/pwa.md. Something fails: recipes/diagnose.md. Ship it: recipes/publish.md.
+Edit `my-game/game.js` (recipes/create.md). Run `kadrum pwa my-game` after edits, then check again. Use `kadrum skill --path` to locate these recipes and the engine notes.
 
-A bundler or engine is fine when the game needs one (engines/vite.md, engines/godot.md, engines/unity.md); `kadrum check` and `kadrum pwa` then run on its output folder.
+Existing project? Start with `kadrum inspect .`. Put `kadrum.json` where the build copies static files, e.g. `kadrum init public --id my-game` for Vite. Set `entry` relative to the export root. Run `pwa`, `check`, `shots` and `publish` on the **output** folder (engines/vite.md, engines/godot.md, engines/unity.md).
 
 ## Rules
 
@@ -35,6 +39,4 @@ kadrum check <export> --profile kadrum,pwa --run --play
 
 prints PASS, ready and gameplay-start in both hosts, `installable yes`, and an offline load time. Then look at it: `kadrum serve <export>`, open it on a phone-sized viewport, play one round.
 
-Before publishing: `description` and `categories` in `kadrum.json`, then `kadrum shots <export>` for screenshots, then `kadrum pwa <export>` again (recipes/publish.md).
-
-If `kadrum` is not on PATH: `node <kadrum-repo>/packages/cli/dist/bin.js` after `pnpm build` there.
+Before publishing: set `description` and `categories` in `kadrum.json`, run `kadrum shots <export>`, review the cover, then run `kadrum pwa <export>` and repeat the check. Keep your publishing key outside the export and back it up (recipes/publish.md).
