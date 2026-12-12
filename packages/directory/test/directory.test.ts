@@ -70,6 +70,17 @@ describe('directory', () => {
     expect(ext.overall.stages).toMatchObject({ impression: 1, outbound: 1, launch: null, interactive: null });
   });
 
+  it('accepts a release uploaded as tar.gz and re-checks it', async () => {
+    const { pack } = await import('@kadrum/cli');
+    const r = await fetch(`${d.url}api/releases`, { method: 'POST', headers: { 'content-type': 'application/gzip', 'x-kadrum-creator': 'kadrum' }, body: await pack(example) });
+    expect(r.status).toBe(201);
+    const body = await r.json();
+    expect(body.creation.id).toBe('kadrum.example.dodge');
+    expect(body.creation.releases).toHaveLength(1); // same digest as the build added from disk
+    const bad = await fetch(`${d.url}api/releases`, { method: 'POST', body: 'not a tarball' });
+    expect(bad.status).toBe(400);
+  });
+
   it('exposes session discovery', async () => {
     const r = await fetch(`${d.url}api/sessions`, {
       method: 'POST',
@@ -78,5 +89,18 @@ describe('directory', () => {
     });
     expect(r.status).toBe(201);
     expect(await (await fetch(`${d.url}api/sessions?game=kadrum.example.dodge`)).json()).toHaveLength(1);
+  });
+});
+
+describe('directory with an admin token', () => {
+  it('refuses uploads without the token', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'kadrum-dir-'));
+    const locked = await startDirectory({ dataDir: dir, adminToken: 'secret' });
+    const { pack } = await import('@kadrum/cli');
+    const body = await pack(example);
+    expect((await fetch(`${locked.url}api/releases`, { method: 'POST', body })).status).toBe(401);
+    expect((await fetch(`${locked.url}api/releases`, { method: 'POST', body, headers: { authorization: 'Bearer secret' } })).status).toBe(201);
+    await locked.close();
+    await rm(dir, { recursive: true, force: true });
   });
 });

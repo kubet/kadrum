@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { check } from './check.js';
+import { pack } from './tar.js';
 
 export interface Release {
   target: 'verse';
@@ -62,4 +63,36 @@ function exec(bin: string, args: string[]): Promise<string> {
     );
     child.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`${bin} ${args.join(' ')} exited ${code}:\n${out}`))));
   });
+}
+
+export interface DirectoryOptions {
+  /** Base URL of a kadrum-directory server. */
+  url: string;
+  token?: string;
+  creator?: string;
+}
+
+/** Uploads an export to a Kadrum directory. The server re-runs `kadrum check` and stores the build by digest. */
+export async function publishDirectory(dir: string, options: DirectoryOptions): Promise<{ url: string; id: string; digest: string; diagnostics: unknown[] }> {
+  const result = await check(dir, ['kadrum']);
+  const errors = result.diagnostics.filter((d) => d.severity === 'error');
+  if (errors.length || !result.manifest) throw new Error(`kadrum check failed (${errors.length} error(s)); fix them before publishing. Run: kadrum check ${dir}`);
+  const body = await pack(dir);
+  const res = await fetch(new URL('api/releases', options.url.endsWith('/') ? options.url : `${options.url}/`), {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/gzip',
+      ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
+      ...(options.creator ? { 'x-kadrum-creator': options.creator } : {}),
+    },
+    body,
+  });
+  const json = (await res.json().catch(() => ({}))) as { error?: string; creation?: { id: string; releases: { digest: string }[] }; diagnostics?: unknown[] };
+  if (!res.ok || !json.creation) throw new Error(`Directory refused the upload (${res.status}): ${json.error ?? 'no reason given'}`);
+  return {
+    url: new URL(`c/${encodeURIComponent(json.creation.id)}`, res.url.replace(/api\/releases$/, '')).href,
+    id: json.creation.id,
+    digest: json.creation.releases.at(-1)!.digest,
+    diagnostics: json.diagnostics ?? [],
+  };
 }

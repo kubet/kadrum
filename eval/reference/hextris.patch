@@ -1,0 +1,67 @@
+diff --git a/index.html b/index.html
+index 30c7be6..f68842f 100644
+--- a/index.html
++++ b/index.html
+@@ -41,7 +41,7 @@
+ 		<meta property="twitter:app:url:ipad" content="itunes.apple.com/us/app/id903769553?mt=8">
+ 		<meta property="twitter:app:url:googleplay" content="https://play.google.com/store/apps/details?id=com.hextris.hextris">
+ 		<link rel="icon" type="image/png" href="favicon.ico">
+-		<link href='http://fonts.googleapis.com/css?family=Exo+2' rel='stylesheet' type='text/css'>
++		<link href='https://fonts.googleapis.com/css?family=Exo+2' rel='stylesheet' type='text/css'>
+ 		<link rel="stylesheet" href="style/fa/css/font-awesome.min.css">
+ 		<link rel="stylesheet" type="text/css" href="style/style.css">
+ 		<script type='text/javascript' src="vendor/hammer.min.js"></script>
+@@ -63,6 +63,7 @@
+ 		<script type='text/javascript' src="js/input.js"></script>
+ 		<script type='text/javascript' src="js/main.js"></script>
+ 		<script type='text/javascript' src="js/initialization.js"></script>
++		<script type="module" src="js/kadrum.js"></script>
+ 		<script src="vendor/sweet-alert.min.js"></script>
+ 		<link rel="stylesheet" href="style/rrssb.css"/>
+ 		<script data-ad-client="ca-pub-9107422120987163" async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script>
+diff --git a/js/kadrum.js b/js/kadrum.js
+new file mode 100644
+index 0000000..d0b72fb
+--- /dev/null
++++ b/js/kadrum.js
+@@ -0,0 +1,23 @@
++// Kadrum integration. Hextris writes the global `gameState` from many places, so this watches it
++// once per frame instead of editing game code. States: 0 start screen, 1 playing, -1 paused, 2 game over.
++import { kadrum } from './kadrum.min.js';
++
++const k = kadrum({ id: 'hextris.hextris' });
++let last;
++
++function watch() {
++  const state = window.gameState;
++  if (state !== last) {
++    if (last === undefined && state !== undefined) k.ready();
++    if (state === 1) k.gameplayStart();
++    else if (last === 1) k.gameplayStop();
++    if (state === 2) k.event('game-over', { score: window.score });
++    last = state;
++  }
++  requestAnimationFrame(watch);
++}
++requestAnimationFrame(watch);
++
++// Host controls map onto the game's own pause toggle.
++k.on('pause', () => window.gameState === 1 && window.pause());
++k.on('resume', () => window.gameState === -1 && window.pause());
+diff --git a/kadrum.json b/kadrum.json
+new file mode 100644
+index 0000000..ca8cf95
+--- /dev/null
++++ b/kadrum.json
+@@ -0,0 +1,11 @@
++{
++  "$schema": "https://raw.githubusercontent.com/kubet/kadrum/main/spec/manifest.schema.json",
++  "kadrum": 1,
++  "id": "hextris.hextris",
++  "name": "Hextris",
++  "version": "3f4847d",
++  "entry": "index.html",
++  "presentation": { "orientation": "any", "resizable": true },
++  "input": ["keyboard", "touch"],
++  "source": { "url": "https://github.com/Hextris/hextris" }
++}

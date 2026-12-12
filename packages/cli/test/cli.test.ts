@@ -1,5 +1,6 @@
 import { check, digest, inspect } from '@kadrum/cli';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
 const path = (p: string) => fileURLToPath(new URL(p, import.meta.url));
@@ -91,5 +92,62 @@ describe('inspect', () => {
     expect(r.manifest).toBe('kadrum.json');
     expect(r.sdk).toBe(true);
     expect(r.recipe).toBe('publish');
+  });
+});
+
+describe('comment handling', () => {
+  it('ignores references in JS and HTML comments, keeps strings and regexes intact', async () => {
+    const { extractRefs, blankJsComments } = await import('@kadrum/cli');
+    const js = [
+      '/** @example fetchJSON("level.json") */',
+      'const a = "img/a.png"; // load("img/commented.png")',
+      'const url = "http://x.com/y//z.png"; const re = /["\']/g; const b = \'img/b.png\';',
+      "const t = `tpl/${x}.png`, c = 'img/c.png' /* 'img/d.png' */;",
+    ].join('\n');
+    expect(blankJsComments(js)).toHaveLength(js.length);
+    expect(blankJsComments(js).split('\n')).toHaveLength(4);
+    const refs = extractRefs('m.js', js, 'js').map((r) => `${r.raw}@${r.line}`);
+    expect(refs).toEqual(['img/a.png@2', 'http://x.com/y//z.png@3', 'img/b.png@3', 'img/c.png@4']); // '//' inside a string is not a comment
+    const html = '<!-- <script src="old.js"></script> -->\n<img src=new.png>';
+    expect(extractRefs('i.html', html, 'html').map((r) => `${r.raw}@${r.line}`)).toEqual(['new.png@2']);
+  });
+});
+
+describe('tar', () => {
+  const tarWith = (name: string, type: string, body = 'x') => {
+    const h = Buffer.alloc(512);
+    h.write(name, 0);
+    h.write('0000644\0', 100);
+    h.write(body.length.toString(8).padStart(11, '0') + '\0', 124);
+    h.write(type, 156);
+    h.write('ustar\0', 257);
+    const data = Buffer.alloc(512);
+    data.write(body);
+    return gzipSync(Buffer.concat([h, data, Buffer.alloc(1024)]));
+  };
+
+  it('round-trips an export with the same digest', async () => {
+    const { pack, unpack, digest } = await import('@kadrum/cli');
+    const { mkdtemp, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const out = await mkdtemp(join(tmpdir(), 'kadrum-tar-'));
+    const files = await unpack(await pack(example), out);
+    expect(files).toContain('kadrum.json');
+    expect(await digest(out)).toBe(await digest(example));
+    await rm(out, { recursive: true, force: true });
+  });
+
+  it('rejects path traversal, links and oversize archives', async () => {
+    const { unpack } = await import('@kadrum/cli');
+    const { mkdtemp, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const out = await mkdtemp(join(tmpdir(), 'kadrum-tar-'));
+    await expect(unpack(tarWith('../evil.js', '0'), out)).rejects.toThrow(/Unsafe path/);
+    await expect(unpack(tarWith('a/../../evil.js', '0'), out)).rejects.toThrow(/Unsafe path/);
+    await expect(unpack(tarWith('link', '2'), out)).rejects.toThrow(/only regular files/);
+    await expect(unpack(tarWith('big.bin', '0', 'x'.repeat(100)), out, { maxBytes: 10 })).rejects.toThrow(/exceeds/);
+    await rm(out, { recursive: true, force: true });
   });
 });

@@ -13,8 +13,12 @@
    k.gameplayStart(); k.gameplayStop();
    k.on('pause', ...); k.on('resume', ...); k.on('mute', ...); k.on('unmute', ...);
    ```
-   Hook into existing pause/mute code. Do not add a loading gate.
-5. Rebuild. `kadrum check <export> --run`. Fix until PASS (see diagnose.md).
+   Hook into existing pause/mute code. Do not add a loading gate. Where to hook, in order of preference:
+   - The engine's own state API (melonJS `me.state.change`, a store subscription, a scene's `create()`).
+   - Methods looked up at call time (`Proto.prototype.emit`, called as `this.emit(...)`). Not methods the game binds in a constructor (`this.move.bind(this)`): wrapping those after construction does nothing.
+   - A global state variable written from many places: compare it once per frame from your integration file.
+   Keep the integration in one new file where possible, plus one `<script type="module">` line.
+5. Rebuild. `kadrum check <export> --run --play`. Fix until PASS with ready in both hosts and a gameplay-start (see diagnose.md). If the probe can't start play, confirm by hand once.
 6. Confirm the diff touches no build config or dependency other than adding `@kadrum/sdk`.
 
 Report: files changed, check result, hello/ready timings, anything unresolved.

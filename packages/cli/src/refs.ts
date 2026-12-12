@@ -33,6 +33,54 @@ const JS_MODULE =
 const IMPORT_MAP = /<script\b[^>]*\btype\s*=\s*["']?importmap/i;
 const IGNORED_LINK_REL = /\brel\s*=\s*["']?(?:canonical|alternate|author|license|help|search)\b/i;
 
+const blank = (s: string) => s.replace(/[^\n]/g, ' ');
+
+/**
+ * Replaces JS comments with spaces (newlines kept, so offsets and line numbers stay valid).
+ * Strings, template literals and regex literals are skipped intact.
+ */
+export function blankJsComments(js: string): string {
+  let out = '';
+  let i = 0;
+  let last = i; // start of the pending, unmodified slice
+  let prev = ''; // previous significant character, to tell regex literals from division
+  const n = js.length;
+  while (i < n) {
+    const c = js[i]!;
+    if (c === '"' || c === "'" || c === '`') {
+      for (i++; i < n && js[i] !== c; i++) if (js[i] === '\\') i++;
+      i++;
+      prev = c;
+    } else if (c === '/' && js[i + 1] === '/') {
+      const end = js.indexOf('\n', i);
+      const stop = end === -1 ? n : end;
+      out += js.slice(last, i) + blank(js.slice(i, stop));
+      i = last = stop;
+    } else if (c === '/' && js[i + 1] === '*') {
+      const end = js.indexOf('*/', i + 2);
+      const stop = end === -1 ? n : end + 2;
+      out += js.slice(last, i) + blank(js.slice(i, stop));
+      i = last = stop;
+    } else if (c === '/' && (prev === '' || '(,=:[!&|?{};+-*%<>~^'.includes(prev) || /\b(?:return|typeof|case|in|of)\s*$/.test(js.slice(Math.max(0, i - 8), i)))) {
+      let inClass = false;
+      for (i++; i < n && js[i] !== '\n'; i++) {
+        if (js[i] === '\\') i++;
+        else if (js[i] === '[') inClass = true;
+        else if (js[i] === ']') inClass = false;
+        else if (js[i] === '/' && !inClass) break;
+      }
+      i++;
+      prev = '/';
+    } else {
+      if (!/\s/.test(c)) prev = c;
+      i++;
+    }
+  }
+  return out + js.slice(last);
+}
+
+const blankHtmlComments = (html: string) => html.replace(/<!--[\s\S]*?-->/g, blank);
+
 const lineAt = (text: string, index: number) => {
   let line = 1;
   for (let i = 0; i < index; i++) if (text.charCodeAt(i) === 10) line++;
@@ -55,7 +103,8 @@ export function extractRefs(file: string, text: string, kind: RefKind): Ref[] {
       for (const m of css.matchAll(re)) push(m[2]!, offset + m.index, m[0].length, 'css');
     }
   };
-  const scanJs = (offset: number, js: string) => {
+  const scanJs = (offset: number, source: string) => {
+    const js = blankJsComments(source);
     for (const m of js.matchAll(JS_ASSET)) push(m[2]!, offset + m.index, m[0].length, 'js');
     for (const m of js.matchAll(JS_NET_CALL)) push(m[2]!, offset + m.index, m[0].length, 'js', 'network');
     for (const m of js.matchAll(JS_WS)) push(m[2]!, offset + m.index, m[0].length, 'js', 'network');
@@ -65,13 +114,14 @@ export function extractRefs(file: string, text: string, kind: RefKind): Ref[] {
   };
 
   if (kind === 'html') {
-    for (const tag of text.matchAll(HTML_TAG)) {
+    const html = blankHtmlComments(text);
+    for (const tag of html.matchAll(HTML_TAG)) {
       const [whole, name, attrs] = tag as unknown as [string, string, string];
       if (name.toLowerCase() === 'link' && IGNORED_LINK_REL.test(attrs)) continue;
       for (const a of attrs.matchAll(HTML_ATTR)) push((a[3] ?? a[4])!, tag.index, whole.length, 'html');
     }
-    scanCss(0, text);
-    for (const s of text.matchAll(INLINE_SCRIPT)) scanJs(s.index + s[0].indexOf(s[1]!), s[1]!);
+    scanCss(0, html);
+    for (const s of html.matchAll(INLINE_SCRIPT)) scanJs(s.index + s[0].indexOf(s[1]!), s[1]!);
   } else if (kind === 'css') {
     scanCss(0, text);
   } else {

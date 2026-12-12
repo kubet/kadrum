@@ -35,11 +35,12 @@ pnpm demo                         # same build in @kadrum/host and the independe
 ```sh
 kadrum inspect ./my-game                          # engine, build, export folder, recipe
 kadrum init ./my-game/public                      # kadrum.json
-kadrum check ./my-game/dist --run                 # static + headless runtime checks
+kadrum check ./my-game/dist --run --play          # static + runtime in both hosts + generic play probe
 kadrum check ./my-game/dist --profile poki,crazygames,gamesnacks
 kadrum report ./my-game/dist --run > RELEASE.md   # release report
+kadrum-directory serve                            # directory on :4000, games on :4001
+kadrum publish ./my-game/dist --directory http://127.0.0.1:4000/
 kadrum publish ./my-game/dist --verse my-game     # via the verse CLI
-kadrum-directory add ./my-game/dist && kadrum-directory serve
 ```
 
 In the game:
@@ -61,9 +62,11 @@ if ((await k.attached) && k.has('storage')) await k.call('storage', 'get', 'best
 |---|---|---|
 | 1 | Versioned manifest + host protocol, conformance fixtures | Draft 1, fixtures pass on two hosts |
 | 2 | Reference SDK + host, standalone-first | Done; startup overhead 4.7 ms p50 / 37.7 ms p95 ([spec](spec/README.md#budgets)) |
-| 3 | Agent skill + `inspect`/`check` | Done; checker validated on 5 real games ([baseline](eval/baseline.md)); agent pilot not yet run |
-| 4 | Directory (URLs + builds, defined analytics) | Local server, JSON storage |
+| 3 | Agent skill + `inspect`/`check` | Done; 5 real games integrated with it ([reference](eval/reference)); paid agent pilot not yet run |
+| 4 | Directory (URLs + builds, defined analytics) | Server with HTTP publishing (`kadrum publish --directory`), JSON storage |
 | 5 | Verse publishing | Wraps `verse deploy`; resolution waits on Verse docs |
 | 6 | Session discovery | Spec + registry; no gameplay transport |
 
 **First release gate:** six existing games across different stacks, unchanged builds working in two independent hosts, measured integration cost, real players reaching a usable game.
+
+Progress: 5 of 6 games (vanilla DOM, canvas, melonJS, LittleJS, R3F + Vite) reach ready and gameplay in both hosts; the Godot game needs Godot installed. Integration cost by agents and real players: not measured yet.

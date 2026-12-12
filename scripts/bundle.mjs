@@ -22,5 +22,14 @@ for (const b of bundles) {
   console.log(`${b.out.padEnd(44)} ${String(bytes).padStart(7)} B  ${String(gz).padStart(6)} B gzip${b.budget ? `  budget ${b.budget} ${over ? 'EXCEEDED' : 'ok'}` : ''}`);
 }
 
+// Single-file types for projects that vendor kadrum.min.js instead of installing the package.
+{
+  const { readFile, writeFile } = await import('node:fs/promises');
+  const strip = (s) => s.replace(/^import .*from '\.\/protocol\.js';\n/gm, '').replace(/^export \* from '\.\/protocol\.js';\n/gm, '').replace(/^\/\/# sourceMappingURL=.*$/gm, '');
+  const types = [await readFile('packages/sdk/dist/protocol.d.ts', 'utf8'), await readFile('packages/sdk/dist/index.d.ts', 'utf8')].map(strip).join('\n');
+  await writeFile('packages/sdk/dist/kadrum.min.d.ts', `// Types for kadrum.min.js (@kadrum/sdk). Keep next to kadrum.min.js.\n${types.trim()}\n`);
+}
 await copyFile('packages/sdk/dist/kadrum.min.js', 'examples/canvas-game/kadrum.min.js');
+// The runtime checker embeds every build in both hosts.
+await copyFile('conformance/independent-host/host.js', 'packages/cli/dist/independent-host.js');
 if (failed) process.exit(1);

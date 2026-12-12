@@ -1,0 +1,10 @@
+{
+  "2048": { "sdk": ["js/kadrum.min.js"] },
+  "hextris": { "sdk": ["js/kadrum.min.js"] },
+  "clumsy-bird": { "sdk": ["js/kadrum.min.js"] },
+  "littlejs-breakout": {
+    "sdk": ["examples/breakout/kadrum.min.js"],
+    "copy": [["dist/littlejs.esm.js", "examples/breakout/littlejs.esm.js"], ["examples/favicon.png", "examples/breakout/favicon.png"]]
+  },
+  "racing-game": { "sdk": ["src/kadrum.min.js", "src/kadrum.min.d.ts"] }
+}

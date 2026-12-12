@@ -35,7 +35,7 @@ Load an engine note only if `inspect` reports that engine: engines/vite.md, engi
 
 ```sh
 <build command>
-kadrum check <export-dir> --run     # PASS, hello and ready measured
+kadrum check <export-dir> --run --play     # PASS: ready in both hosts, gameplay reached
 ```
 
 If `kadrum` is not on PATH, run `pnpm build` in the Kadrum repo and use `node <kadrum>/packages/cli/dist/bin.js`. If that is unavailable, check by hand: entry HTML exists, all referenced paths are relative and exist with exact case, `kadrum.json` matches spec/manifest.md, and the game loads with no console errors both top-level and in an iframe served from another origin.

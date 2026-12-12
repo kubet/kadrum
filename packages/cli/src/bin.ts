@@ -5,7 +5,7 @@ import { digest, formatBytes } from './files.js';
 import { init } from './init.js';
 import { inspect } from './inspect.js';
 import { PROFILES } from './profiles.js';
-import { publishVerse } from './publish.js';
+import { publishDirectory, publishVerse } from './publish.js';
 import { report, reportMarkdown } from './report.js';
 import { run, type RunResult } from './run.js';
 import { serve } from './serve.js';
@@ -17,10 +17,12 @@ const HELP = `kadrum <command> [dir] [options]
   check <dir>              Static checks on an export
                              --profile ${Object.keys(PROFILES).join('|')} (comma-separated)
                              --run          also launch it in headless Chromium (standalone + embedded)
+                             --play         with --run: send generic input, expect gameplay-start
                              --url <url>    run against a deployed build instead of serving <dir>
   report <dir>             Release report for all profiles   --run
   digest <dir>             Build digest
   serve <dir>              Serve an export with correct MIME types   --port
+  publish <dir> --directory <url> [--creator name] [--token t]   (token also from KADRUM_TOKEN)
   publish <dir> --verse <name> [--registry host:port]
 
   --json                   Machine-readable output
@@ -32,6 +34,7 @@ const { values: o, positionals } = parseArgs({
     json: { type: 'boolean' },
     profile: { type: 'string' },
     run: { type: 'boolean' },
+    play: { type: 'boolean' },
     url: { type: 'string' },
     timeout: { type: 'string' },
     id: { type: 'string' },
@@ -40,6 +43,9 @@ const { values: o, positionals } = parseArgs({
     force: { type: 'boolean' },
     port: { type: 'string' },
     verse: { type: 'string' },
+    directory: { type: 'string' },
+    token: { type: 'string' },
+    creator: { type: 'string' },
     registry: { type: 'string' },
     help: { type: 'boolean', short: 'h' },
   },
@@ -55,6 +61,19 @@ function format(d: Diagnostic): string {
     .join('\n');
 }
 
+/** Profiles that forbid network judge what the build actually requested, not only what is written in it. */
+function networkAtRuntime(external: string[], profiles: string[]): Diagnostic[] {
+  if (!external.length) return [];
+  const hosts = [...new Set(external.map((u) => new URL(u).host))];
+  const strict = profiles.filter((p) => PROFILES[p]?.network === 'forbidden');
+  if (!strict.length) {
+    return [{ code: 'runtime.external', severity: 'info', message: `Requested ${external.length} URL(s) on other origins: ${hosts.join(', ')}.` }];
+  }
+  return strict.flatMap((profile) =>
+    external.map((u) => ({ code: 'network.forbidden', severity: 'error' as const, profile, message: `Requested ${u} at runtime.`, fix: 'Bundle the resource into the export, or drop this destination.' })),
+  );
+}
+
 function summary(diagnostics: Diagnostic[]): string {
   const n = (s: string) => diagnostics.filter((d) => d.severity === s).length;
   return `${n('error')} error(s), ${n('warning')} warning(s), ${n('info')} info`;
@@ -64,7 +83,7 @@ async function main(): Promise<number> {
   if (!command || o.help) return print(HELP), 0;
   const timeoutMs = o.timeout ? Number(o.timeout) : undefined;
   const runtime = async (entry?: string): Promise<RunResult> =>
-    run({ dir, ...(entry ? { entry } : {}), ...(o.url ? { url: o.url } : {}), ...(timeoutMs ? { timeoutMs } : {}) });
+    run({ dir, play: !!o.play, ...(entry ? { entry } : {}), ...(o.url ? { url: o.url } : {}), ...(timeoutMs ? { timeoutMs } : {}) });
 
   switch (command) {
     case 'inspect': {
@@ -92,13 +111,18 @@ async function main(): Promise<number> {
     case 'check': {
       const profiles = (o.profile ?? 'kadrum').split(',').map((s) => s.trim());
       const r = await check(dir, profiles);
-      const rt = o.run || o.url ? await runtime(r.manifest?.entry) : null;
-      const diagnostics = [...r.diagnostics, ...(rt?.diagnostics ?? [])];
+      const rt = o.run || o.url || o.play ? await runtime(r.manifest?.entry) : null;
+      const diagnostics = [...r.diagnostics, ...(rt?.diagnostics ?? []), ...(rt ? networkAtRuntime(rt.external, profiles) : [])];
       const ok = !diagnostics.some((d) => d.severity === 'error');
       if (o.json) return print({ ...r, ok, runtime: rt, diagnostics }), ok ? 0 : 1;
       print(`${r.digest ?? ''}  ${r.files} files, ${formatBytes(r.size.total)} total, ~${formatBytes(r.size.initialEstimate)} initial (estimate)`);
       const ms = (v: number | null) => (v === null ? 'unknown' : `${Math.round(v)} ms`);
-      if (rt) print(`embedded: hello ${ms(rt.embedded.hello)}, ready ${ms(rt.embedded.ready)} · standalone load ${ms(rt.standalone.load)}`);
+      if (rt) {
+        print(`@kadrum/host:      hello ${ms(rt.embedded.hello)}, ready ${ms(rt.embedded.ready)}`);
+        print(`independent host:  hello ${ms(rt.independent.hello)}, ready ${ms(rt.independent.ready)}`);
+        print(`standalone:        load ${ms(rt.standalone.load)}`);
+        if (o.play) print(`gameplay-start:    ${ms(rt.embedded.gameplayStart)} (@kadrum/host), ${ms(rt.independent.gameplayStart)} (independent)`);
+      }
       print('');
       // Group repeats of one code in one file: show two, count the rest. --json keeps everything.
       const groups = new Map<string, Diagnostic[]>();
@@ -125,7 +149,13 @@ async function main(): Promise<number> {
       return new Promise(() => {});
     }
     case 'publish': {
-      if (!o.verse) throw new Error('publish needs --verse <app-name>. Verse is the only publish target so far.');
+      if (o.directory) {
+        const token = o.token ?? process.env.KADRUM_TOKEN;
+        const r = await publishDirectory(dir, { url: o.directory, ...(token ? { token } : {}), ...(o.creator ? { creator: o.creator } : {}) });
+        print(o.json ? r : `published ${r.id} (${r.digest})\n${r.url}`);
+        return 0;
+      }
+      if (!o.verse) throw new Error('publish needs --directory <url> or --verse <app-name>.');
       const r = await publishVerse(dir, { name: o.verse, ...(o.registry ? { registry: o.registry } : {}) });
       print(o.json ? r : `published ${r.id} ${r.version} (${r.digest}) at ${r.address}`);
       return 0;

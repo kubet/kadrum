@@ -1,5 +1,6 @@
 // Runs the pilot matrix: games × conditions × attempts. One JSON line per run.
-//   node eval/run.mjs [--only <game>[:<condition>]] [--dry-run]
+//   node eval/run.mjs [--only <game>[:<condition>]] [--attempts n] [--dry-run]
+//   node eval/run.mjs --agent reference     apply eval/reference/*.patch instead of an agent: tests the harness, costs nothing
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,8 +9,18 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 const root = resolve(import.meta.dirname, '..');
-const { values: o } = parseArgs({ options: { only: { type: 'string' }, 'dry-run': { type: 'boolean' }, config: { type: 'string', default: 'eval/pilot.json' } } });
+const { values: o } = parseArgs({
+  options: {
+    only: { type: 'string' },
+    'dry-run': { type: 'boolean' },
+    config: { type: 'string', default: 'eval/pilot.json' },
+    agent: { type: 'string' },
+    attempts: { type: 'string' },
+  },
+});
 const cfg = JSON.parse(readFileSync(resolve(root, o.config), 'utf8'));
+const attempts = Number(o.attempts ?? cfg.attempts);
+const references = JSON.parse(readFileSync(join(root, 'eval/reference/references.json'), 'utf8'));
 const cli = join(root, 'packages/cli/dist/bin.js');
 const sdk = join(root, 'packages/sdk/dist/kadrum.min.js');
 if (!existsSync(cli) || !existsSync(sdk)) throw new Error('Run `pnpm build` first.');
@@ -50,7 +61,11 @@ for (const game of cfg.games) {
   if (onlyGame && game.id !== onlyGame) continue;
   for (const [condition, c] of Object.entries(cfg.conditions)) {
     if (onlyCond && condition !== onlyCond) continue;
-    for (let attempt = 1; attempt <= cfg.attempts; attempt++) {
+    if (o.agent === 'reference' && !references[game.id]) {
+      console.log(`- ${game.id}: no reference integration, skipped`);
+      break;
+    }
+    for (let attempt = 1; attempt <= attempts; attempt++) {
       const run = `${game.id}--${condition.replace(/\+/g, '_')}--${attempt}`;
       if (o['dry-run']) {
         console.log(run);
@@ -78,7 +93,7 @@ for (const game of cfg.games) {
       const command = cfg.agent.command.map((a) => a.replace('{prompt}', prompt));
       const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
       console.log(`▶ ${run}`);
-      const agent = await runAgent(command, cwd, env, cfg.budget.minutes);
+      const agent = o.agent === 'reference' ? applyReference(game.id, repo) : await runAgent(command, cwd, env, cfg.budget.minutes);
       let cost = null;
       try {
         cost = JSON.parse(agent.stdout)[cfg.agent.costField] ?? null;
@@ -87,21 +102,23 @@ for (const game of cfg.games) {
       // Acceptance always uses the checker, whatever the condition.
       const build = game.build ? sh(game.build, cwd) : { status: 0, stderr: '' };
       const exportDir = join(cwd, game.export);
-      const check = build.status === 0 ? sh(`node ${JSON.stringify(cli)} check ${JSON.stringify(exportDir)} --run --json`, root) : null;
+      const check = build.status === 0 ? sh(`node ${JSON.stringify(cli)} check ${JSON.stringify(exportDir)} --play --timeout 30000 --json`, root) : null;
       let result = null;
       try {
         result = check ? JSON.parse(check.stdout) : null;
       } catch {}
-      const accepted = !!result?.ok && result.runtime?.embedded?.hello != null && result.runtime?.embedded?.ready != null;
+      const rt = result?.runtime;
+      // Release gate: passes checks, and reaches ready in both @kadrum/host and the independent host.
+      const accepted = !!result?.ok && rt?.embedded?.ready != null && rt?.independent?.ready != null;
       let buildChanges = cfg.buildFiles.filter((f) => hash(join(cwd, f)) !== before[f]);
       if (buildChanges.includes('package.json') && onlySdkAdded(cwd)) buildChanges = buildChanges.filter((f) => !LOCKS.has(f));
-      const diffStat = sh('git diff --shortstat HEAD', repo).stdout.trim();
+      const diffStat = sh('git add -A && git diff --cached --shortstat HEAD', repo).stdout.trim(); // includes new files
 
       const line = {
         run, game: game.id, stack: game.stack, condition, attempt,
         accepted, costUsd: cost, seconds: agent.seconds, agentExit: agent.code,
         buildOk: build.status === 0, errors: result?.diagnostics?.filter((d) => d.severity === 'error').map((d) => d.code) ?? null,
-        hello: result?.runtime?.embedded?.hello ?? null, ready: result?.runtime?.embedded?.ready ?? null,
+        ready: rt?.embedded?.ready ?? null, independentReady: rt?.independent?.ready ?? null, gameplayStart: rt?.embedded?.gameplayStart ?? null,
         buildChanges, diffStat,
         interventions: null, regressions: null,
       };
@@ -111,6 +128,15 @@ for (const game of cfg.games) {
   }
 }
 if (!o['dry-run']) console.log(`results: ${out}\nscore:   node eval/score.mjs ${out}`);
+
+function applyReference(id, repo) {
+  const started = Date.now();
+  const ref = references[id];
+  const patch = sh(`git apply --whitespace=nowarn ${JSON.stringify(join(root, 'eval/reference', `${id}.patch`))}`, repo);
+  for (const [from, to] of ref.copy ?? []) cpSync(join(repo, from), join(repo, to));
+  for (const to of ref.sdk ?? []) cpSync(join(root, 'packages/sdk/dist', to.endsWith('.d.ts') ? 'kadrum.min.d.ts' : 'kadrum.min.js'), join(repo, to));
+  return { code: patch.status, seconds: (Date.now() - started) / 1000, stdout: patch.stderr };
+}
 
 // Adding @kadrum/sdk (and the lockfile update it causes) is the one allowed dependency change.
 const LOCKS = new Set(['package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock']);

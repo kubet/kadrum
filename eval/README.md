@@ -9,7 +9,7 @@
 | docs+checker | ✓ | | ✓ |
 | docs+skill+checker | ✓ | ✓ | ✓ |
 
-Games ([pilot.json](pilot.json), pinned commits): 2048 (vanilla DOM), Hextris (canvas), Clumsy Bird (melonJS), LittleJS Breakout (engine outside the example folder), Racing Game (R3F + Vite), Dodge the Creeps (Godot 4).
+Games ([pilot.json](pilot.json), pinned commits; `export` and `build` are relative to each game's `dir`): 2048 (vanilla DOM), Hextris (canvas), Clumsy Bird (melonJS), LittleJS Breakout (engine outside the example folder), Racing Game (R3F + Vite), Dodge the Creeps (Godot 4).
 
 **Accepted** = the game's own build succeeds, and `kadrum check --run` passes on the export with `hello` and `ready` observed. Grading always uses the checker, whatever the condition.
 

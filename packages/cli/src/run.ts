@@ -13,12 +13,25 @@ export interface RunOptions {
   /** Test a deployed build instead: headers and MIME types then come from the real server. */
   url?: string;
   timeoutMs?: number;
+  /** After ready, send generic input (click, Space, Enter, arrows) and wait for gameplay-start. */
+  play?: boolean;
+}
+
+export interface Startup {
+  hello: number | null;
+  ready: number | null;
+  gameplayStart: number | null;
 }
 
 export interface RunResult {
   gameUrl: string;
-  embedded: { hello: number | null; ready: number | null; gameplayStart: number | null };
+  /** Inside @kadrum/host. */
+  embedded: Startup;
+  /** Inside the independent host (conformance/independent-host), written from the spec alone. */
+  independent: Startup;
   standalone: { load: number | null };
+  /** Every URL on another origin than the game's that the build requested, in any run. */
+  external: string[];
   diagnostics: Diagnostic[];
 }
 
@@ -43,32 +56,66 @@ async function loadBrowser(): Promise<Browser> {
   }
 }
 
-/** Minimal page that embeds the game with @kadrum/host from a different origin than the game. */
+const STORAGE = `const store = new Map();
+const storage = { get: (k) => store.get(k) ?? null, set: (k, v) => void store.set(k, v), remove: (k) => void store.delete(k) };`;
+
+/**
+ * Two host pages on a different origin than the game, both recording a timeline in window.__kadrum:
+ *   /             @kadrum/host
+ *   /independent  conformance/independent-host
+ */
 async function harness(gameUrl: string) {
-  const hostJs = await readFile(fileURLToPath(import.meta.resolve('@kadrum/host/min')));
-  const html = `<!doctype html><meta charset="utf-8"><title>kadrum check</title>
-<style>html,body{margin:0;height:100%;background:#000}iframe{border:0;width:100%;height:100%}</style>
-<script type="module">
+  const js = {
+    '/host.js': await readFile(fileURLToPath(import.meta.resolve('@kadrum/host/min'))),
+    '/independent.js': await readFile(fileURLToPath(new URL('./independent-host.js', import.meta.url))),
+  };
+  const src = JSON.stringify(gameUrl);
+  const head = `<!doctype html><meta charset="utf-8"><title>kadrum check</title>
+<style>html,body{margin:0;height:100%;background:#000}iframe{border:0;width:100%;height:100%}</style>`;
+  const reference = `${head}<script type="module">
 import { mount } from './host.js';
-const store = new Map();
+${STORAGE}
 window.__kadrum = { timeline: [] };
-mount(document.body, {
-  src: ${JSON.stringify(gameUrl)},
-  name: 'kadrum-check',
-  onTimeline: (e) => window.__kadrum.timeline.push(e),
-  providers: { storage: { get: (k) => store.get(k) ?? null, set: (k, v) => void store.set(k, v), remove: (k) => void store.delete(k) } },
-});
+mount(document.body, { src: ${src}, name: 'kadrum-check', providers: { storage }, onTimeline: (e) => window.__kadrum.timeline.push(e) });
+</script>`;
+  const independent = `${head}<script type="module">
+import { connect } from './independent.js';
+${STORAGE}
+const t0 = performance.now();
+window.__kadrum = { timeline: [{ stage: 'launch', t: 0 }] };
+const frame = document.createElement('iframe');
+frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-pointer-lock allow-forms');
+const origin = new URL(${src}).origin;
+connect({
+  send: (m) => frame.contentWindow && frame.contentWindow.postMessage(m, origin),
+  listen(fn) {
+    addEventListener('message', (e) => {
+      if (e.source !== frame.contentWindow || e.origin !== origin) return;
+      if (e.data && typeof e.data.type === 'string') window.__kadrum.timeline.push({ stage: e.data.type, t: performance.now() - t0, data: e.data.error });
+      fn(e.data);
+    });
+    return () => {};
+  },
+}, { providers: { storage } });
+frame.src = ${src};
+document.body.append(frame);
 </script>`;
   const server = createServer((req, res) => {
-    if (req.url === '/host.js') return void res.writeHead(200, { 'content-type': 'text/javascript' }).end(hostJs);
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
+    const file = js[req.url as keyof typeof js];
+    if (file) return void res.writeHead(200, { 'content-type': 'text/javascript' }).end(file);
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(req.url === '/independent' ? independent : reference);
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   // localhost vs 127.0.0.1 keeps host and game on different origins.
-  return { url: `http://localhost:${(server.address() as AddressInfo).port}/`, close: () => server.close() };
+  const base = `http://localhost:${(server.address() as AddressInfo).port}/`;
+  return { reference: base, independent: `${base}independent`, close: () => server.close() };
 }
 
-function watch(page: Page, origin: string, add: (d: Diagnostic) => void, prefix: string) {
+function watch(page: Page, origin: string, add: (d: Diagnostic) => void, prefix: string, external: Set<string>, hostOrigin: string) {
+  page.on('request', (r) => {
+    const url = r.url();
+    if (/^https?:/.test(url) && !url.startsWith(origin) && !url.startsWith(hostOrigin)) external.add(url.split(/[?#]/)[0]!);
+  });
   page.on('pageerror', (e) => add({ code: 'runtime.error', severity: 'error', message: `${prefix}: uncaught ${e.message}`, evidence: e.stack?.split('\n')[1]?.trim() ?? '' }));
   page.on('console', (m) => {
     // Resource failures are reported with their URL by the request handlers below.
@@ -100,6 +147,57 @@ function watch(page: Page, origin: string, add: (d: Diagnostic) => void, prefix:
   });
 }
 
+type Entry = { stage: string; t: number; data?: { code?: string; message?: string } };
+
+const PLAY_KEYS = ['Space', 'Enter', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'ArrowDown'];
+
+interface EmbedOptions {
+  timeout: number;
+  play: boolean;
+  add: (d: Diagnostic) => void;
+  prefix: string;
+  external: Set<string>;
+}
+
+async function embed(browser: Browser, url: string, gameUrl: string, origin: string, o: EmbedOptions) {
+  const { timeout, add, prefix } = o;
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  watch(page, origin, add, prefix, o.external, new URL(url).origin + '/');
+  page.on('response', async (r) => {
+    if (r.url() !== gameUrl) return;
+    const xfo = (await r.headerValue('x-frame-options')) ?? '';
+    const csp = (await r.headerValue('content-security-policy')) ?? '';
+    if (/deny|sameorigin/i.test(xfo) || /frame-ancestors\s+('none'|'self')/i.test(csp)) {
+      add({ code: 'runtime.embed-blocked', severity: 'error', message: `Server forbids embedding (${xfo ? `X-Frame-Options: ${xfo}` : 'CSP frame-ancestors'}).`, fix: 'Allow the host origin in CSP frame-ancestors and drop X-Frame-Options.' });
+    }
+  });
+  await page.goto(url);
+  const stage = (name: string, ms: number) =>
+    page
+      .waitForFunction((n) => (globalThis as any).__kadrum.timeline.find((e: Entry) => e.stage === n)?.t ?? null, name, { timeout: ms })
+      .then((h) => h.jsonValue() as Promise<number>, () => null);
+  const hello = await stage('hello', timeout);
+  const ready = hello === null ? null : await stage('ready', timeout);
+  if (o.play && ready !== null) {
+    // Generic input: a visible start/play control if the page has one, then the centre, then common keys.
+    const frame = page.frames().find((f) => f.url().startsWith(gameUrl.split('#')[0]!));
+    const start = frame?.getByText(/^\s*(click|tap|press)?\s*(to\s+)?(start|play|begin|continue)\b/i).first();
+    for (let i = 0; i < 6; i++) {
+      if (start && (await start.isVisible().catch(() => false))) await start.click({ timeout: 1000 }).catch(() => {});
+      await page.mouse.click(640, 360);
+      for (const key of PLAY_KEYS) await page.keyboard.press(key);
+      if ((await stage('gameplay-start', 500)) !== null) break;
+    }
+  }
+  await page.waitForTimeout(1000);
+  const timeline: Entry[] = await page.evaluate(() => (globalThis as any).__kadrum.timeline);
+  await page.close();
+  for (const e of timeline.filter((e) => e.stage === 'error')) {
+    add({ code: 'runtime.game-error', severity: e.data?.code === 'capability_missing' ? 'warning' : 'error', message: `${prefix}: game reported ${e.data?.code}: ${e.data?.message}` });
+  }
+  return { hello, ready, gameplayStart: timeline.find((e) => e.stage === 'gameplay-start')?.t ?? null };
+}
+
 export async function run(options: RunOptions): Promise<RunResult> {
   const timeout = options.timeoutMs ?? 15000;
   const diagnostics: Diagnostic[] = [];
@@ -115,54 +213,53 @@ export async function run(options: RunOptions): Promise<RunResult> {
   const local = options.url ? null : await serve(options.dir!, 0, {}, '/kadrum-check/');
   const gameUrl = options.url ?? new URL(options.entry ?? 'index.html', local!.url).href;
   const origin = new URL(gameUrl).origin + '/';
-  const host = await harness(gameUrl);
+  const hosts = await harness(gameUrl);
   const browser = await loadBrowser();
-  const result: RunResult = { gameUrl, embedded: { hello: null, ready: null, gameplayStart: null }, standalone: { load: null }, diagnostics };
+  const result: RunResult = {
+    gameUrl,
+    embedded: { hello: null, ready: null, gameplayStart: null },
+    independent: { hello: null, ready: null, gameplayStart: null },
+    standalone: { load: null },
+    external: [],
+    diagnostics,
+  };
+  const external = new Set<string>();
+  const play = !!options.play;
 
   try {
-    // Embedded in the reference host
-    const page = await browser.newPage();
-    watch(page, origin, add, 'embedded');
-    page.on('response', async (r) => {
-      if (r.url() !== gameUrl) return;
-      const xfo = (await r.headerValue('x-frame-options')) ?? '';
-      const csp = (await r.headerValue('content-security-policy')) ?? '';
-      if (/deny|sameorigin/i.test(xfo) || /frame-ancestors\s+('none'|'self')/i.test(csp)) {
-        add({ code: 'runtime.embed-blocked', severity: 'error', message: `Server forbids embedding (${xfo ? `X-Frame-Options: ${xfo}` : 'CSP frame-ancestors'}).`, fix: 'Allow the host origin in CSP frame-ancestors and drop X-Frame-Options.' });
-      }
-    });
-    await page.goto(host.url);
-    const stage = (name: string) =>
-      page.waitForFunction((n) => (globalThis as any).__kadrum.timeline.find((e: any) => e.stage === n)?.t ?? null, name, { timeout }).then(
-        (h) => h.jsonValue() as Promise<number>,
-        () => null,
-      );
-    result.embedded.hello = await stage('hello');
-    result.embedded.ready = result.embedded.hello === null ? null : await stage('ready');
-    await page.waitForTimeout(1000);
-    const timeline: { stage: string; t: number; data?: any }[] = await page.evaluate(() => (globalThis as any).__kadrum.timeline);
-    result.embedded.gameplayStart = timeline.find((e) => e.stage === 'gameplay-start')?.t ?? null;
-    for (const e of timeline.filter((e) => e.stage === 'error')) {
-      add({ code: `runtime.game-error`, severity: e.data?.code === 'capability_missing' ? 'warning' : 'error', message: `Game reported ${e.data?.code}: ${e.data?.message}` });
-    }
+    result.embedded = await embed(browser, hosts.reference, gameUrl, origin, { timeout, play, add, prefix: 'embedded', external });
+    // Without a handshake in the reference host there is nothing to compare; don't wait the full timeout twice.
+    const second = result.embedded.hello === null ? Math.min(timeout, 2000) : timeout;
+    result.independent = await embed(browser, hosts.independent, gameUrl, origin, { timeout: second, play, add, prefix: 'independent host', external });
+
     if (result.embedded.hello === null) {
       add({ code: 'runtime.no-hello', severity: 'info', message: `No Kadrum hello within ${timeout} ms. Without the SDK, readiness is unknown to hosts.` });
     } else if (result.embedded.ready === null) {
       add({ code: 'runtime.not-ready', severity: 'warning', message: `Hello received but no ready() within ${timeout} ms.`, fix: 'Call ready() once the game accepts input.' });
     }
-    await page.close();
+    if (play && result.embedded.ready !== null && result.embedded.gameplayStart === null) {
+      add({ code: 'runtime.no-gameplay', severity: 'warning', message: 'Generic input (click, Space, Enter, arrows) did not reach gameplay-start.', fix: 'Call gameplayStart() when active play begins; if play needs other input, verify it by hand.' });
+    }
+    if ((result.embedded.ready === null) !== (result.independent.ready === null)) {
+      add({
+        code: 'runtime.host-divergence',
+        severity: 'error',
+        message: `Reached ready in ${result.embedded.ready === null ? 'the independent host only' : '@kadrum/host only'}. The build depends on behavior outside the spec.`,
+        fix: 'Use only spec/host-protocol.md messages; compare both hosts with `pnpm demo`.',
+      });
+    }
 
-    // Standalone, top-level
     const solo = await browser.newPage();
-    watch(solo, origin, add, 'standalone');
+    watch(solo, origin, add, 'standalone', external, origin);
     const t0 = Date.now();
     const loaded = await solo.goto(gameUrl, { waitUntil: 'load', timeout }).then(() => true, () => false);
     result.standalone.load = loaded ? Date.now() - t0 : null;
     if (!loaded) add({ code: 'runtime.standalone-timeout', severity: 'error', message: `Standalone load did not finish within ${timeout} ms.` });
     await solo.waitForTimeout(1000);
+    result.external = [...external].sort();
   } finally {
     await browser.close();
-    host.close();
+    hosts.close();
     await local?.close();
   }
   return result;

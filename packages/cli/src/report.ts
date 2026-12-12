@@ -62,7 +62,8 @@ export function reportMarkdown(r: Report): string {
     lines.push(
       '## Startup (one run, local headless Chromium)',
       '',
-      `- Embedded: hello ${ms(e.hello)}, ready ${ms(e.ready)}, gameplay start ${ms(e.gameplayStart)}`,
+      `- @kadrum/host: hello ${ms(e.hello)}, ready ${ms(e.ready)}, gameplay start ${ms(e.gameplayStart)}`,
+      `- Independent host: hello ${ms(r.runtime.independent.hello)}, ready ${ms(r.runtime.independent.ready)}`,
       `- Standalone: load ${ms(r.runtime.standalone.load)}`,
       '',
     );

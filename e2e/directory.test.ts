@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Browser } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { publishDirectory } from '../packages/cli/dist/index.js';
 import { addCreation, metrics, startDirectory } from '../packages/directory/dist/index.js';
 import { launch } from './browser.js';
 
@@ -55,4 +56,14 @@ it('lets a game advertise a session through the host capability', async () => {
   const other = await browser.newPage();
   await other.goto(`${d.url}c/e2e.mp`);
   expect(await other.textContent('body')).toContain('1 open');
+});
+
+it('publishes over HTTP with kadrum publish --directory, then plays the uploaded build', async () => {
+  const r = await publishDirectory(here('../examples/canvas-game'), { url: d.url, creator: 'e2e' });
+  expect(r.url).toBe(`${d.url}c/kadrum.example.dodge`);
+  const page = await browser.newPage();
+  await page.goto(r.url);
+  await page.click('[data-launch]');
+  await expect.poll(() => page.frames().length).toBeGreaterThan(1);
+  await page.frameLocator('iframe').locator('canvas').waitFor();
 });

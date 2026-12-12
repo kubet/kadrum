@@ -1,0 +1,70 @@
+diff --git a/index.html b/index.html
+index 0da0ee0..6d029c4 100644
+--- a/index.html
++++ b/index.html
+@@ -95,5 +95,6 @@
+   <script src="js/local_storage_manager.js"></script>
+   <script src="js/game_manager.js"></script>
+   <script src="js/application.js"></script>
++  <script type="module" src="js/kadrum.js"></script>
+ </body>
+ </html>
+diff --git a/js/kadrum.js b/js/kadrum.js
+new file mode 100644
+index 0000000..6140a95
+--- /dev/null
++++ b/js/kadrum.js
+@@ -0,0 +1,35 @@
++// Kadrum integration: lifecycle reporting only; game code is unchanged.
++// GameManager binds its handlers at construction (possibly before this module runs), so hooks sit on
++// methods looked up at call time: KeyboardInputManager#emit and HTMLActuator#message.
++import { kadrum } from './kadrum.min.js';
++
++const k = kadrum({ id: 'gabrielecirulli.2048' });
++let playing = false;
++let over = false;
++
++const emit = KeyboardInputManager.prototype.emit;
++KeyboardInputManager.prototype.emit = function (event, data) {
++  if (event === 'move' && !playing && !over) {
++    playing = true;
++    k.gameplayStart();
++  } else if (event === 'restart' || event === 'keepPlaying') {
++    if (playing && event === 'restart') k.gameplayStop();
++    if (event === 'restart') playing = false;
++    over = false;
++  }
++  return emit.call(this, event, data);
++};
++
++const message = HTMLActuator.prototype.message;
++HTMLActuator.prototype.message = function (won) {
++  const score = Number(this.scoreContainer.firstChild?.textContent) || 0;
++  if (playing) k.gameplayStop();
++  playing = false;
++  over = true;
++  if (won) k.complete({ score });
++  else k.event('game-over', { score });
++  return message.call(this, won);
++};
++
++// application.js builds the GameManager in a frame callback queued before this module ran.
++requestAnimationFrame(() => k.ready());
+diff --git a/kadrum.json b/kadrum.json
+new file mode 100644
+index 0000000..50ab73d
+--- /dev/null
++++ b/kadrum.json
+@@ -0,0 +1,12 @@
++{
++  "$schema": "https://raw.githubusercontent.com/kubet/kadrum/main/spec/manifest.schema.json",
++  "kadrum": 1,
++  "id": "gabrielecirulli.2048",
++  "name": "2048",
++  "version": "478b6ec",
++  "entry": "index.html",
++  "presentation": { "orientation": "portrait", "resizable": true },
++  "input": ["keyboard", "touch"],
++  "source": { "url": "https://github.com/gabrielecirulli/2048", "license": "MIT" },
++  "remix": { "allowed": true }
++}

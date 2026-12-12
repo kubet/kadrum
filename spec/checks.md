@@ -27,7 +27,7 @@ HTML attributes (quoted or not), CSS `url()`/`@import`, JS module specifiers and
 
 ## Runtime (`--run`, `--url`)
 
-Serves the export under a sub-path (`/kadrum-check/`), as portals and the directory do, and runs it top-level and inside `@kadrum/host` in headless Chromium, on different origins.
+Serves the export under a sub-path (`/kadrum-check/`), as portals and the directory do, and runs it in headless Chromium three ways: inside `@kadrum/host`, inside the independent host (`conformance/independent-host`), and top-level. Hosts and game are on different origins. `--play` then sends generic input (a visible start/play control, a centre click, Space, Enter, arrows) and waits for `gameplay-start`.
 
 | Code | Severity | Finding |
 |---|---|---|
@@ -39,11 +39,15 @@ Serves the export under a sub-path (`/kadrum-check/`), as portals and the direct
 | `runtime.mime` | error | `.wasm`/`.js`/`.css`/`.json` served with the wrong Content-Type |
 | `runtime.embed-blocked` | error | X-Frame-Options or CSP `frame-ancestors` forbids embedding |
 | `runtime.no-hello` | info | No SDK handshake: readiness unknown |
+| `runtime.host-divergence` | error | Ready in one host but not the other: the build relies on behavior outside the spec |
+| `runtime.no-gameplay` | warning | `--play`: generic input did not reach `gameplay-start` |
+| `runtime.external` | info | URLs requested on other origins (any run) |
+| `network.forbidden` (runtime) | error | Same requests, under a profile that forbids network |
 | `runtime.not-ready` | warning | Handshake but no `ready()` |
 | `runtime.game-error` | error / warning | Game reported an error (e.g. `capability_missing`) |
 | `runtime.standalone-timeout` | error | Top-level load did not finish |
 
-Measurements: embedded `hello`, `ready`, `gameplay-start` (ms from launch) and standalone `load`.
+Measurements: `hello`, `ready`, `gameplay-start` in each host (ms from launch) and standalone `load`. Comments in JS and HTML are skipped by static scanning.
 
 ## Profiles
 

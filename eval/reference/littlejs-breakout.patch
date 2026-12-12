@@ -1,0 +1,110 @@
+diff --git a/examples/breakout/game.js b/examples/breakout/game.js
+index c619ebf0..1d572b06 100644
+--- a/examples/breakout/game.js
++++ b/examples/breakout/game.js
+@@ -9,10 +9,19 @@
+ 'use strict';
+ 
+ // import LittleJS module
+-import * as LJS from '../../dist/littlejs.esm.js';
++import * as LJS from './littlejs.esm.js';
+ import * as GameObjects from './gameObjects.js';
++import { kadrum } from './kadrum.min.js';
+ const {vec2, hsl} = LJS;
+ 
++// Kadrum: lifecycle reporting and host controls
++const k = kadrum({ id: 'killedbyapixel.littlejs-breakout' });
++let won = false, volume = LJS.soundVolume;
++k.on('pause', () => LJS.setPaused(true));
++k.on('resume', () => LJS.setPaused(false));
++k.on('mute', () => LJS.setSoundVolume(0));
++k.on('unmute', () => LJS.setSoundVolume(volume));
++
+ ///////////////////////////////////////////////////////////////////////////////
+ // game objects
+ export let ball, score, brickCount, paddle;
+@@ -51,6 +60,7 @@ function gameReset()
+ 
+     // reset ball
+     ball = 0;
++    won = false;
+ }
+ 
+ ///////////////////////////////////////////////////////////////////////////////
+@@ -65,6 +75,7 @@ function gameInit()
+ 
+     // start a new game
+     gameReset();
++    k.ready();
+ }
+ 
+ ///////////////////////////////////////////////////////////////////////////////
+@@ -72,13 +83,24 @@ function gameUpdate()
+ {
+     // spawn ball
+     if (!ball && (LJS.mouseWasPressed(0) || LJS.gamepadWasPressed(0)))
++    {
+         ball = new GameObjects.Ball(vec2(levelSize.x/2, levelSize.y/2));
++        k.gameplayStart();
++    }
+ 
+     if (ball && ball.pos.y < -1)
+     {
+         // destroy ball if it goes below the level
+         ball.destroy();
+         ball = 0;
++        k.gameplayStop();
++    }
++
++    if (!brickCount && !won)
++    {
++        won = true;
++        k.gameplayStop();
++        k.complete({ score });
+     }
+ 
+     if (LJS.keyWasPressed('KeyR'))
+diff --git a/examples/breakout/gameObjects.js b/examples/breakout/gameObjects.js
+index 12d5499f..48dbc3a5 100644
+--- a/examples/breakout/gameObjects.js
++++ b/examples/breakout/gameObjects.js
+@@ -5,7 +5,7 @@
+ 'use strict';
+ 
+ // import LittleJS module
+-import * as LJS from '../../dist/littlejs.esm.js';
++import * as LJS from './littlejs.esm.js';
+ import * as Game from './game.js';
+ const {tile, vec2, hsl} = LJS;
+ 
+diff --git a/examples/breakout/index.html b/examples/breakout/index.html
+index 1f09238e..05afc65d 100644
+--- a/examples/breakout/index.html
++++ b/examples/breakout/index.html
+@@ -4,6 +4,6 @@
+ <meta name=viewport content=width=device-width,height=device-height,initial-scale=1,maximum-scale=1>
+ <meta name=apple-mobile-web-app-capable content=yes>
+ <meta name=mobile-web-app-capable content=yes>
+-<link rel=icon type=image/png href=../favicon.png>
++<link rel=icon type=image/png href=favicon.png>
+ </head><body>
+ <script src=game.js type=module></script>
+\ No newline at end of file
+diff --git a/examples/breakout/kadrum.json b/examples/breakout/kadrum.json
+new file mode 100644
+index 00000000..3a6dee09
+--- /dev/null
++++ b/examples/breakout/kadrum.json
+@@ -0,0 +1,12 @@
++{
++  "$schema": "https://raw.githubusercontent.com/kubet/kadrum/main/spec/manifest.schema.json",
++  "kadrum": 1,
++  "id": "killedbyapixel.littlejs-breakout",
++  "name": "LittleJS Breakout",
++  "version": "39251f4",
++  "entry": "index.html",
++  "presentation": { "orientation": "landscape", "aspectRatio": "16:9", "resizable": true },
++  "input": ["mouse", "touch", "gamepad"],
++  "source": { "url": "https://github.com/KilledByAPixel/LittleJS/tree/main/examples/breakout", "license": "MIT" },
++  "remix": { "allowed": true }
++}

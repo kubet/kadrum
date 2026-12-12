@@ -1,6 +1,6 @@
-import { check, digest, serve } from '@kadrum/cli';
+import { check, digest, serve, unpack } from '@kadrum/cli';
 import { handler, Registry } from '@kadrum/sessions';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -13,8 +13,10 @@ export interface DirectoryOptions {
   dataDir: string;
   port?: number;
   gamePort?: number;
-  /** When set, adding creations requires `Authorization: Bearer <token>`. */
+  /** When set, adding creations and uploading releases require `Authorization: Bearer <token>`. */
   adminToken?: string;
+  /** Upload limit, compressed and uncompressed. Default 250 MB (CrazyGames' total limit). */
+  maxUploadBytes?: number;
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 64);
@@ -159,6 +161,20 @@ export async function startDirectory(options: DirectoryOptions) {
           return send(res, 201, await addCreation(store, JSON.parse((await readBody(req)).toString())));
         } catch (e) {
           return send(res, 400, { error: (e as Error).message, diagnostics: (e as { diagnostics?: unknown }).diagnostics ?? [] });
+        }
+      }
+      if (req.method === 'POST' && path === '/api/releases') {
+        if (options.adminToken && req.headers.authorization !== `Bearer ${options.adminToken}`) return send(res, 401, { error: 'unauthorized' });
+        const limit = options.maxUploadBytes ?? 250e6;
+        const tmp = await mkdtemp(join(options.dataDir, 'upload-'));
+        try {
+          await unpack(await readBody(req, limit), tmp, { maxBytes: limit });
+          const creator = String(req.headers['x-kadrum-creator'] ?? 'unknown').slice(0, 100);
+          return send(res, 201, await addCreation(store, { dir: tmp, creator }));
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message, diagnostics: (e as { diagnostics?: unknown }).diagnostics ?? [] });
+        } finally {
+          await rm(tmp, { recursive: true, force: true });
         }
       }
       if (req.method === 'POST' && path === '/api/events') {
