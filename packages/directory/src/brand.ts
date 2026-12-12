@@ -1,15 +1,16 @@
 import type { Category } from '@kadrum/cli';
 
-export const rock = '#181816';
-export const ochre = '#dda66a';
+export const rock = '#191411';
+export const ochre = '#ffb561';
 const stroke = 'fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"';
 const sun = 'M24 8.7c3.1-.1 5.4 2.3 5.3 5.3-.1 3-2.5 5.2-5.4 5.1-3-.1-5.1-2.4-5-5.4.1-2.9 2.2-4.9 5.1-5Z M24 3v2m-8 1 2 2m-8 6 4-.4m18-8-2 2m4 5 4-.4';
-const figure = 'M24 19 23.5 28 24 34 15 40 14 45M24 34l9 5 2 5M5 17l3 10 9 2 6.5-1 8 1 9-4 2-10';
-export const mark = `<svg aria-hidden="true" viewBox="0 0 48 48" ${stroke} stroke-width="3.6"><path d="${sun} ${figure}"/></svg>`;
+const figure = 'M24 19 23.5 28 24 34 15 40 14 45M24 34l9 5 2 5';
+const arms = 'M5 17l3 10 9 2 6.5-1 8 1 9-4 2-10';
+export const mark = `<svg aria-hidden="true" viewBox="0 0 48 48" ${stroke} stroke-width="3.6"><path d="${sun}"/><path d="${figure}"/><path d="${arms}"/></svg>`;
 
 // Cut the six letters on the same baseline, leaving the joints a little uneven.
 export const lettering = `<svg aria-hidden="true" viewBox="0 0 156 32" ${stroke} stroke-width="4.3"><path d="M3 4 3.4 29M18 4 4 17 19 29M25 29 34 4 43 29M29 20l10-.6M51 4l-.3 25 9-2 7-7 .4-9-7-6Z M76 29 75.5 4l11 .4L91 9l-1 5-13 5M82 18l11 11M101 4l.4 20 6 5 7-1 4-6-.5-18M128 29l1-25 11 15 12-15 1 25"/></svg>`;
-export const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" ${stroke} stroke-width="1.4" color="${ochre}"><rect width="16" height="16" rx="3" fill="${rock}" stroke="none"/><path d="M8 3a1.8 1.8 0 1 0 .1 0ZM8 1v.3M4 2l.6.6M12 2l-.6.6M2 6l1 3 5 .4L13 9l1-3M8 7v4l-3 3m3-3 3 3"/></svg>`;
+export const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" ${stroke} stroke-width="3.6" color="${ochre}"><rect width="48" height="48" rx="8" fill="${rock}" stroke="none"/><path fill="#48291b" stroke="none" d="M1 22 2 6 8 1 43 2 27 9 23 8 19 14Z"/><path d="${sun} ${figure} ${arms}"/></svg>`;
 
 const carvings: Record<Category, string> = {
   action: 'M15 3l2 1-1 2-2-1zM4 10l5-3 6 3 5-4M13 9l-4 6-6 1M10 14l6 1 2 6',
@@ -30,12 +31,12 @@ const carvings: Record<Category, string> = {
 };
 const symbols = {
   ...carvings,
-  store: 'M3 12l2-6 7-3 7 3 2 6-1 8-6 1 .5-7-2.5-2-2.5 2 .5 7-6-1Z',
-  library: 'M4 4l.4 16M9 3v17M14 5l2-1 5 15-3 1Z',
+  store: 'M2 12 7 6l6-3 6 4 3 6-2 7-6 1 .5-7-2.5-2-2.5 2 .5 7-6-1Z',
+  library: 'M4 5l.5 15M9 3l.4 17M14 5l2-1 5 15-3 1Z',
   categories: 'M3 4l6-1 1 7H3ZM15 3l6 6-8 1Zm-9 11 4 3-3 4-4-3ZM14 14l6-.5.7 7-7-.5Z',
   make: 'M4 20l2-6L17 3l4 4-11 11Z M13 7l4 4M6 14l4 4',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
-  arrow: 'M4 12h16m-6-6 6 6-6 6', back: 'M20 12H4l6-6m-6 6 6 6',
+  arrow: 'M3 13l17-1m-7-6 7 6-6 6', back: 'M21 11 4 12l6-6m-6 6 7 6',
   close: 'M6 6l12 12M6 18 18 6', fullscreen: 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
   open: 'M14 4h6v6m0-6L10 14M9 5H4v15h15v-5', install: 'M12 3v12l5-5m-5 5-5-5M4 16v4h16v-4',
 };
