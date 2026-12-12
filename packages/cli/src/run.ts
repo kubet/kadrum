@@ -60,7 +60,7 @@ async function harness(gameUrl: string) {
   };
   const src = JSON.stringify(gameUrl).replaceAll('<', '\\u003c');
   const head = `<!doctype html><meta charset="utf-8"><title>kadrum check</title>
-<style>html,body{margin:0;height:100%;background:#000}iframe{border:0;width:100%;height:100%}</style>`;
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}iframe{display:block;border:0;width:100%;height:100%}</style>`;
   const reference = `${head}<script type="module">
 import { mount } from './host.js';
 ${STORAGE}
@@ -221,6 +221,7 @@ async function standalone(browser: Browser, gameUrl: string, origin: string, { a
   const load = await page.goto(gameUrl, { timeout }).then(() => Date.now() - start, () => null);
   if (load === null) add({ code: 'runtime.standalone-timeout', severity: 'error', message: `Standalone load did not finish within ${timeout} ms.` });
   await page.waitForTimeout(1000);
+  await page.close();
   return { load };
 }
 
