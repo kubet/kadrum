@@ -247,3 +247,137 @@ describe('public game origin', () => {
     await rm(dir, { recursive: true, force: true });
   });
 });
+
+describe('store', () => {
+  let s: Awaited<ReturnType<typeof startDirectory>>;
+  let dir: string;
+  const games: string[] = [];
+  const html = async (path: string) => {
+    const r = await fetch(`${s.url}${path}`);
+    return { status: r.status, type: r.headers.get('content-type'), body: await r.text() };
+  };
+
+  /** The example game under `id`, with listing fields and `shots` 16:9 PNGs under screenshots/. */
+  async function listed(id: string, fields: Record<string, unknown>, shots = 0) {
+    const { mkdir, readFile, writeFile } = await import('node:fs/promises');
+    const { encodePng } = await import('@kadrum/cli');
+    const game = await gameCopy(id);
+    games.push(game);
+    const screenshots = Array.from({ length: shots }, (_, i) => `screenshots/${i + 1}.png`);
+    await mkdir(join(game, 'screenshots'), { recursive: true });
+    for (const [i, path] of screenshots.entries()) await writeFile(join(game, path), encodePng(16, 9, new Uint8Array(16 * 9 * 4).fill(40 * i)));
+    const m = JSON.parse(await readFile(join(game, 'kadrum.json'), 'utf8'));
+    await writeFile(join(game, 'kadrum.json'), JSON.stringify({ ...m, ...fields, ...(shots ? { screenshots } : {}) }));
+    return game;
+  }
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'kadrum-store-'));
+    s = await startDirectory({ dataDir: dir });
+    await addCreation(s.store, { dir: await listed('test.blocks', { name: 'Blocks', description: 'Stack them.', categories: ['puzzle', 'arcade'] }, 1), creator: 'Ana' });
+    await addCreation(s.store, { dir: await listed('test.rally', { name: 'Rally', description: 'Drive <fast> & "far".', categories: ['racing', 'arcade'] }, 3), creator: 'Bo' });
+    await addCreation(s.store, { dir: await listed('test.plain', { name: 'Plain', categories: ['arcade'] }), creator: 'Cy' });
+    // Newest last: the featured game is Rally, the newest one with screenshots, not the newer Plain.
+    for (const [i, id] of ['test.blocks', 'test.rally', 'test.plain'].entries()) s.store.creations.get(id)!.createdAt = `2026-01-0${i + 1}T00:00:00.000Z`;
+  });
+  afterAll(async () => {
+    await s.close();
+    for (const g of games) await rm(g, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('stores description and categories on the creation, screenshots and entry on the release', () => {
+    const c = s.store.creations.get('test.rally')!;
+    expect(c).toMatchObject({ description: 'Drive <fast> & "far".', categories: ['racing', 'arcade'] });
+    expect(c.releases[0]).toMatchObject({ entry: 'index.html', screenshots: ['screenshots/1.png', 'screenshots/2.png', 'screenshots/3.png'] });
+  });
+
+  it('features the newest game with screenshots, with its cover from the pinned build', async () => {
+    const { body } = await html('');
+    const feature = body.match(/<section class="feature"[\s\S]*?<\/section>/)?.[0] ?? '';
+    expect(feature).toContain('Rally');
+    expect(feature).toContain('Drive &lt;fast&gt; &amp; &quot;far&quot;.');
+    expect(feature).toContain('href="/c/test.rally#play"');
+    expect(feature).toContain('href="/category/racing"');
+    const digest = s.store.creations.get('test.rally')!.releases[0]!.digest.replace(':', '-');
+    const cover = `${s.gameUrl}${digest}/screenshots/1.png`;
+    expect(feature).toContain(`src="${cover}"`);
+    const r = await fetch(cover);
+    expect([r.status, r.headers.get('content-type'), r.headers.get('cache-control')]).toEqual([200, 'image/png', 'public, max-age=31536000, immutable']);
+    expect(body).not.toContain('<fast>');
+  });
+
+  it('lists categories that have games, with counts, and a row for each', async () => {
+    const { body } = await html('');
+    const bar = body.match(/<nav class="catbar"[\s\S]*?<\/nav>/)?.[0] ?? '';
+    const pills = [...bar.matchAll(/href="([^"]+)">([^<]+)<span class="count">(\d+)/g)].map((m) => `${m[1]} ${m[2]} ${m[3]}`);
+    expect(pills).toEqual(['/games All games 3', '/category/arcade Arcade 3', '/category/puzzle Puzzle 1', '/category/racing Racing 1']);
+    expect(body).toContain('id="row-arcade"');
+    expect(body).not.toContain('/category/shooter');
+    // Covers for games with screenshots, lazy and sized; generated art for the rest; categories link out.
+    const plain = body.match(/<article class="card" data-creation="test.plain">[\s\S]*?<\/article>/)?.[0] ?? '';
+    expect(plain).not.toContain('data-cover');
+    expect(plain).toContain('<svg viewBox="0 0 7 7">');
+    const blocks = body.match(/<article class="card" data-creation="test.blocks">[\s\S]*?<\/article>/)?.[0] ?? '';
+    expect(blocks).toMatch(/<img src="[^"]+\/screenshots\/1\.png" alt="" width="640" height="360" loading="lazy"/);
+    expect(blocks).toContain('<a class="tag" href="/category/puzzle">Puzzle</a>');
+  });
+
+  it('serves a page per category and 404s for names off the list', async () => {
+    const arcade = await html('category/arcade');
+    expect(arcade.status).toBe(200);
+    expect(arcade.body).toContain('<h1>Arcade</h1>');
+    expect(arcade.body).toContain('3 games');
+    expect(arcade.body).toContain('href="/category/arcade" aria-current="page"');
+    const racing = await html('category/racing');
+    expect(racing.body).toContain('data-creation="test.rally"');
+    expect(racing.body).not.toContain('data-creation="test.blocks"');
+    const empty = await html('category/word');
+    expect([empty.status, empty.body.includes('No word games yet.')]).toEqual([200, true]);
+    for (const path of ['category/idle', 'category/Arcade', 'category/arcade/', 'category/', 'category/%3Cb%3E']) {
+      const r = await html(path);
+      expect([path, r.status, r.type]).toEqual([path, 404, 'text/html; charset=utf-8']);
+      expect(r.body).toContain('Not found');
+    }
+    expect((await html('games')).body.match(/<article class="card"/g)).toHaveLength(3);
+    expect((await html('c/no.such.game')).status).toBe(404);
+  });
+
+  it('shows description, categories, gallery, release history and address on the game page', async () => {
+    const { body } = await html('c/test.rally');
+    expect(body).toContain('<p class="game-desc">Drive &lt;fast&gt; &amp; &quot;far&quot;.</p>');
+    expect(body).toContain('<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Store</a></li><li><a href="/category/racing">Racing</a></li></ol></nav>');
+    expect(body.match(/<a href="[^"]+" target="_blank" rel="noopener" data-shot>/g)).toHaveLength(3);
+    expect(body).toContain('<dialog class="lightbox"');
+    const pinned = `${s.gameUrl}${s.store.creations.get('test.rally')!.releases[0]!.digest.replace(':', '-')}/index.html`;
+    expect(body).toContain(`<a href="${pinned}" target="_blank" rel="noopener"`);
+    expect((await fetch(pinned)).status).toBe(200);
+    expect(body).toMatch(/<meta property="og:image" content="[^"]+screenshots\/1\.png">/);
+  });
+
+  it('clears listing fields when a release drops them, and keeps every release in the history', async () => {
+    const { readFile, writeFile } = await import('node:fs/promises');
+    const game = await listed('test.owned-listing', { name: 'Owned', description: 'First.', categories: ['card'] }, 1);
+    const key = join(dir, 'owner.pem');
+    expect((await upload(s.url, game, key, { seq: 1 })).status).toBe(201);
+    const { description: _d, categories: _c, screenshots: _s, ...m } = JSON.parse(await readFile(join(game, 'kadrum.json'), 'utf8'));
+    await writeFile(join(game, 'kadrum.json'), JSON.stringify({ ...m, version: '2.0.0' }));
+    expect((await upload(s.url, game, key, { seq: 2 })).status).toBe(201);
+    const c = s.store.creations.get('test.owned-listing')!;
+    expect([c.description, c.categories, c.releases.at(-1)!.screenshots]).toEqual([undefined, undefined, undefined]);
+    const page = (await html('c/test.owned-listing')).body;
+    expect(page).not.toContain('data-shot');
+    const versions = [...(page.match(/<section class="block game-releases"[\s\S]*?<\/section>/)?.[0] ?? '').matchAll(/<tr><td>([^<]+)/g)].map((x) => x[1]!.trim());
+    expect(versions).toEqual(['2.0.0', '0.1.0']);
+    expect(page).toContain(`/api/names/@${c.owner}/test.owned-listing`);
+  });
+
+  it('validates listing fields on games added by URL', async () => {
+    const ok = await addCreation(s.store, { url: s.url, name: 'Linked', categories: ['word'], description: 'Elsewhere.' });
+    expect(ok.creation).toMatchObject({ categories: ['word'], description: 'Elsewhere.' });
+    await expect(addCreation(s.store, { url: s.url, name: 'Bad', categories: ['idle'] })).rejects.toThrow(/categories/);
+    await expect(addCreation(s.store, { url: s.url, name: 'Bad', categories: ['word', 'word'] })).rejects.toThrow(/categories/);
+    await expect(addCreation(s.store, { url: s.url, name: 'Bad', description: 'x'.repeat(161) })).rejects.toThrow(/description/);
+    expect((await html('category/word')).body).toContain('data-creation="linked"');
+  });
+});

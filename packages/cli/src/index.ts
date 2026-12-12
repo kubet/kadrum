@@ -2,13 +2,15 @@ export { check, type CheckResult, type Diagnostic, type Severity } from './check
 export { digest, listFiles } from './files.js';
 export { init } from './init.js';
 export { inspect, type Inspection } from './inspect.js';
-export { MANIFEST_FILE, validateManifest, type Manifest } from './manifest.js';
+export { CATEGORIES, MANIFEST_FILE, MAX_CATEGORIES, MAX_DESCRIPTION, MAX_SCREENSHOTS, validateManifest, type Category, type Manifest } from './manifest.js';
+export { changedFraction, decodePng, imageType, pngSize } from './png.js';
 export { PROFILES, type Profile } from './profiles.js';
 export { publishDirectory, publishVerse, type Release } from './publish.js';
 export { pack, unpack } from './tar.js';
 export { blankJsComments, classify, extractRefs } from './refs.js';
 export { report, reportMarkdown, type Report } from './report.js';
 export { run, type RunResult } from './run.js';
+export { setJsonField, shots, type ShotsOptions, type ShotsResult } from './shots.js';
 export { guarded, requestPath, sendFile, serve } from './serve.js';
 export { checkPwa, encodePng, makePwa, placeholderIcon, serviceWorker, type PwaResult } from './pwa.js';
 export { address, canonical, identity, verifyRelease, type ReleaseRecord, type SignedRelease } from './names.js';

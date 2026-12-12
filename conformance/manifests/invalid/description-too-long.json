@@ -1,0 +1,1 @@
+{ "kadrum": 1, "id": "description-too-long", "name": "Long description", "version": "1", "entry": "index.html", "description": "This description runs past the limit of one hundred and sixty characters, which is about one sentence, so listings can show it whole without cutting it off in the middle." }

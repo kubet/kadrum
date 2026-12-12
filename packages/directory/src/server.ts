@@ -1,4 +1,4 @@
-import { check, digest, guarded, requestPath, sendFile, unpack, verifyRelease, type SignedRelease } from '@kadrum/cli';
+import { CATEGORIES, check, digest, guarded, MAX_CATEGORIES, MAX_DESCRIPTION, requestPath, sendFile, unpack, verifyRelease, type SignedRelease } from '@kadrum/cli';
 import { handler, Registry } from '@kadrum/sessions';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildArtwork } from './artwork.js';
 import { metrics } from './metrics.js';
-import { creationPage, listPage } from './pages.js';
+import { creationPage, homePage, isCategory, listingPage, notFoundPage, type Card } from './pages.js';
 import { pwaAssets } from './pwa.js';
 import { STAGES, Store, type Creation, type Event } from './store.js';
 
@@ -78,9 +78,15 @@ export async function addCreation(store: Store, input: Record<string, unknown>):
       ...(m.source?.license ? { license: m.source.license } : {}),
       ...(m.remix?.of ? { remixOf: m.remix.of } : {}),
       ...(m.remix?.allowed !== undefined ? { remixAllowed: m.remix.allowed } : {}),
+      ...(m.description ? { description: m.description } : {}),
+      ...(m.categories ? { categories: m.categories } : {}),
     } as Creation;
+    // Listing fields follow the latest manifest: a release without them clears them.
+    if (!m.description) delete creation.description;
+    if (!m.categories) delete creation.categories;
     if (!creation.releases.some((x) => x.digest === d)) {
-      creation.releases = [...creation.releases, { digest: d, version: m.version, at: now, check: { ok: r.ok, errors, warnings }, ...(signed ? { signed } : {}) }];
+      const release = { digest: d, version: m.version, at: now, entry: m.entry, ...(m.screenshots?.length ? { screenshots: m.screenshots } : {}) };
+      creation.releases = [...creation.releases, { ...release, check: { ok: r.ok, errors, warnings }, ...(signed ? { signed } : {}) }];
     }
     await store.save(creation);
     return { creation, diagnostics: r.diagnostics };
@@ -89,6 +95,17 @@ export async function addCreation(store: Store, input: Record<string, unknown>):
   if (typeof input.url === 'string' && /^https?:\/\//.test(input.url)) {
     const name = String(input.name ?? new URL(input.url).hostname);
     const id = slug(String(input.id ?? name));
+    const { description, categories } = input;
+    if (description !== undefined && (typeof description !== 'string' || !description.trim() || description.length > MAX_DESCRIPTION || /[\r\n]/.test(description))) {
+      throw fail(400, `"description" must be one line of 1 to ${MAX_DESCRIPTION} characters.`);
+    }
+    if (
+      categories !== undefined &&
+      (!Array.isArray(categories) || !categories.length || categories.length > MAX_CATEGORIES || new Set(categories).size !== categories.length ||
+        !categories.every((k) => (CATEGORIES as readonly unknown[]).includes(k)))
+    ) {
+      throw fail(400, `"categories" takes 1 to ${MAX_CATEGORIES} different values of: ${CATEGORIES.join(', ')}.`);
+    }
     const creation: Creation = {
       id,
       name,
@@ -100,6 +117,8 @@ export async function addCreation(store: Store, input: Record<string, unknown>):
       createdAt: store.creations.get(id)?.createdAt ?? now,
       ...(typeof input.source === 'string' ? { source: input.source } : {}),
       ...(typeof input.license === 'string' ? { license: input.license } : {}),
+      ...(typeof description === 'string' ? { description } : {}),
+      ...(Array.isArray(categories) ? { categories: categories as string[] } : {}),
     };
     creation.health = await probe(input.url);
     await store.save(creation);
@@ -191,10 +210,18 @@ export async function startDirectory(options: DirectoryOptions) {
         if (!named[1]) return res.writeHead(302, { location: `/c/${encodeURIComponent(c.id)}` }).end();
         return send(res, 200, { address: `@${c.owner}/${c.id}`, releases: c.releases.flatMap((x) => (x.signed ? [x.signed] : [])) });
       }
-      if (get && path === '/') {
+      const html = 'text/html; charset=utf-8';
+      /** Every creation, newest first, with its icon. */
+      const cards = async (): Promise<Card[]> => {
         const list = [...store.creations.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-        const cards = await Promise.all(list.map(async (creation) => ({ creation, icon: await artwork(creation, gameOrigin) })));
-        return send(res, 200, listPage(cards), 'text/html; charset=utf-8');
+        return Promise.all(list.map(async (creation) => ({ creation, icon: await artwork(creation, gameOrigin) })));
+      };
+      if (get && path === '/') return send(res, 200, homePage(await cards(), gameOrigin), html);
+      if (get && path === '/games') return send(res, 200, listingPage(await cards(), gameOrigin), html);
+      if (get && path.startsWith('/category/')) {
+        const name = path.slice('/category/'.length);
+        if (!isCategory(name)) return send(res, 404, notFoundPage('There is no category by that name.'), html);
+        return send(res, 200, listingPage(await cards(), gameOrigin, name), html);
       }
       if (get && path.startsWith('/c/')) {
         let id: string;
@@ -204,11 +231,11 @@ export async function startDirectory(options: DirectoryOptions) {
           return send(res, 400, 'bad request', 'text/plain');
         }
         const c = store.creations.get(id);
-        if (!c) return send(res, 404, 'not found', 'text/plain');
+        if (!c) return send(res, 404, notFoundPage('No game has that address.'), html);
         const remixes = [...store.creations.values()].filter((x) => x.remixOf === c.id);
         const live = c.multiplayer ? registry.list({ game: c.id, compat: c.multiplayer }) : null;
         const icon = await artwork(c, gameOrigin);
-        return send(res, 200, creationPage(c, metrics(c, store.events), gameOrigin, remixes, live, icon), 'text/html; charset=utf-8');
+        return send(res, 200, creationPage(c, metrics(c, store.events), gameOrigin, remixes, live, icon), html);
       }
       if (get && path === '/assets/client.js') {
         return clientJs ? send(res, 200, clientJs, 'text/javascript') : send(res, 503, '// run pnpm build', 'text/javascript');

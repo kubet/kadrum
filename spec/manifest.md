@@ -9,6 +9,9 @@ Lives at the root of the export. JSON Schema: [manifest.schema.json](manifest.sc
   "name": "Space Race",
   "version": "2.3.0",
   "entry": "index.html",
+  "description": "Race rival pilots through asteroid fields, alone or with friends.",
+  "categories": ["racing", "action"],
+  "screenshots": ["screenshots/1.png", "screenshots/2.png", "screenshots/3.png"],
   "presentation": { "orientation": "landscape", "aspectRatio": "16:9", "resizable": true },
   "input": ["keyboard", "gamepad"],
   "capabilities": { "required": ["sessions"], "optional": ["storage"] },
@@ -25,6 +28,9 @@ Lives at the root of the export. JSON Schema: [manifest.schema.json](manifest.sc
 | `name` | yes | ≤ 80 chars. |
 | `version` | yes | Creator's release label, ≤ 64 chars. Free-form; the build digest is the exact identity. |
 | `entry` | yes | Relative path to an `.html` file inside the export. No leading `/`, no `..`, no scheme. |
+| `description` | no | One sentence for listings, ≤ 160 chars, no line breaks. |
+| `categories` | no | 1–3 different values from the list below. Directories group and list games by them. |
+| `screenshots` | no | Up to 6 relative paths to `.png`, `.jpg` or `.webp` files inside the export, no `..`. The first is the cover. 16:9 recommended (1280×720); `kadrum shots` writes three. |
 | `presentation.orientation` | no | `landscape`, `portrait`, `any`. |
 | `presentation.aspectRatio` | no | `"W:H"`. |
 | `presentation.resizable` | no | Whether the game handles arbitrary sizes. |
@@ -36,6 +42,10 @@ Lives at the root of the export. JSON Schema: [manifest.schema.json](manifest.sc
 | `source.license` | no | SPDX identifier recommended. |
 | `remix.of` | no | `id` or URL of the creation this derives from. |
 | `remix.allowed` | no | Whether others may remix this one. |
+
+Categories: `action`, `arcade`, `puzzle`, `racing`, `sports`, `shooter`, `platformer`, `strategy`, `simulation`, `adventure`, `rpg`, `card`, `word`, `music`, `casual`.
+
+`kadrum check` also opens each screenshot: a listed file missing from the export is `screenshot.missing`, content that does not match its extension is `screenshot.format` (both errors), and a PNG whose size is not 16:9 is `screenshot.aspect` (warning). See [checks.md](checks.md).
 
 Unknown top-level fields produce a warning. Prefix extensions with `x-`.
 

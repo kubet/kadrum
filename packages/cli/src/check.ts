@@ -1,7 +1,8 @@
-import { readFile, stat } from 'node:fs/promises';
+import { open, readFile, stat } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { digest, formatBytes, listFiles, type ExportFile } from './files.js';
 import { MANIFEST_FILE, validateManifest, type Manifest } from './manifest.js';
+import { imageType, pngSize } from './png.js';
 import { PROFILES, type Profile } from './profiles.js';
 import { checkPwa } from './pwa.js';
 import { classify, extractRefs, hasImportMap, isBareSpecifier, isPackageName, type Ref, type RefKind } from './refs.js';
@@ -100,6 +101,45 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
     });
   }
   result.manifest = manifest;
+
+  // Screenshots
+  for (const path of manifest?.screenshots ?? []) {
+    if (!byPath.has(path)) {
+      const near = byLower.get(path.toLowerCase());
+      add({
+        code: 'screenshot.missing',
+        severity: 'error',
+        file: MANIFEST_FILE,
+        evidence: path,
+        message: near ? `Screenshot "${path}" not found; "${near}" differs only in case.` : `Screenshot "${path}" is not in the export.`,
+        fix: 'Run `kadrum shots <export-dir>`, or fix the path in "screenshots".',
+      });
+      continue;
+    }
+    const head = await readHead(join(dir, path), 24);
+    const type = imageType(head);
+    const named = /\.png$/i.test(path) ? 'png' : /\.webp$/i.test(path) ? 'webp' : 'jpeg';
+    if (type !== named) {
+      add({
+        code: 'screenshot.format',
+        severity: 'error',
+        file: path,
+        message: `${type ? `A ${type.toUpperCase()} file` : 'Not an image'} named .${path.split('.').pop()}; browsers get it with the wrong Content-Type.`,
+        fix: `Save it as ${named.toUpperCase()}, or rename it to match its format.`,
+      });
+      continue;
+    }
+    const size = pngSize(head);
+    if (size && Math.abs((size.width * 9) / (size.height * 16) - 1) > 0.01) {
+      add({
+        code: 'screenshot.aspect',
+        severity: 'warning',
+        file: path,
+        message: `${size.width}x${size.height} is not 16:9; listings crop it to 16:9.`,
+        fix: 'Capture at 16:9, for example 1280x720 with `kadrum shots <export-dir>`.',
+      });
+    }
+  }
 
   // Entry
   const entry = manifest?.entry ?? 'index.html';
@@ -287,6 +327,16 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
 
   result.ok = !diagnostics.some((d) => d.severity === 'error');
   return result;
+}
+
+async function readHead(file: string, bytes: number): Promise<Buffer> {
+  const handle = await open(file, 'r');
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(bytes), 0, bytes, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
 }
 
 function checkBudgets(profile: Profile, result: CheckResult, add: (d: Diagnostic) => void) {

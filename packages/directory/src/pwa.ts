@@ -1,7 +1,6 @@
 import { crc32, deflateSync } from 'node:zlib';
 
-export const themeColor = '#f6f5fb';
-export const darkThemeColor = '#15131d';
+export const themeColor = '#0d0b13';
 
 // A pixel K, with all foreground pixels inside the maskable icon's safe circle.
 const ink = [87, 50, 201] as const;
@@ -55,7 +54,7 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (!SHELL.includes(url.pathname) && !(request.mode === 'navigate' && url.pathname.startsWith('/c/'))) return;
+  if (!SHELL.includes(url.pathname) && !(request.mode === 'navigate' && /^\/(c|category)\/|^\/games$/.test(url.pathname))) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {

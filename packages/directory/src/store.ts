@@ -1,5 +1,5 @@
 import { appendFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 export type Device = 'desktop' | 'mobile' | 'tablet';
 
@@ -11,6 +11,10 @@ export interface Release {
   digest: string;
   version: string;
   at: string;
+  /** Entry HTML of this build. Absent in releases stored before it was recorded. */
+  entry?: string;
+  /** Manifest "screenshots": paths inside this build, served pinned under /sha256-<hex>/. */
+  screenshots?: string[];
   check: { ok: boolean; errors: number; warnings: number };
   /** Signed record from the publisher: anyone can verify it binds the owner's name to this digest. */
   signed?: { release: import('@kadrum/cli').ReleaseRecord; sig: string };
@@ -23,6 +27,10 @@ export interface Creation {
   /** Publishing key (base64url Ed25519) that owns `@owner/id`. Absent for entries an admin added. */
   owner?: string;
   kind: 'url' | 'build';
+  /** One sentence, from the latest manifest. */
+  description?: string;
+  /** Values of the manifest's fixed category list, from the latest manifest. */
+  categories?: string[];
   url?: string;
   entry?: string;
   sdk?: boolean;
@@ -75,7 +83,8 @@ export class Store {
   /** Copies an export into builds/<digest>/ so every release stays playable at its own URL. */
   async storeBuild(from: string, digest: string): Promise<string> {
     const to = join(this.dir, 'builds', digest.replace(':', '-'));
-    await cp(from, to, { recursive: true, filter: (p) => !p.split(/[\\/]/).some((s) => s.startsWith('.') && s.length > 1) });
+    // Dotfiles are judged inside the export only: `from` itself may sit under a dot-folder.
+    await cp(from, to, { recursive: true, filter: (p) => !relative(from, p).split(/[\\/]/).some((s) => s.startsWith('.') && s.length > 1) });
     return to;
   }
 }

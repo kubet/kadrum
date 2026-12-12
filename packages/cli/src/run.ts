@@ -46,7 +46,7 @@ const EXPECTED_MIME: [RegExp, RegExp, string][] = [
   [/\.json$/i, /json/, 'application/json'],
 ];
 
-async function loadBrowser(): Promise<Browser> {
+export async function loadBrowser(): Promise<Browser> {
   let pw: typeof import('playwright-core');
   try {
     pw = await import('playwright-core');
@@ -68,7 +68,7 @@ const storage = { get: (k) => store.get(k) ?? null, set: (k, v) => void store.se
  *   /             @kadrum/host
  *   /independent  conformance/independent-host
  */
-async function harness(gameUrl: string) {
+export async function harness(gameUrl: string) {
   const js = {
     '/host.js': await readFile(fileURLToPath(import.meta.resolve('@kadrum/host/min'))),
     '/independent.js': await readFile(fileURLToPath(new URL('./independent-host.js', import.meta.url))),
@@ -155,6 +155,22 @@ type Entry = { stage: string; t: number; data?: { code?: string; message?: strin
 
 const PLAY_KEYS = ['Space', 'Enter', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'ArrowDown'];
 
+/** Time of the first timeline entry `name` in a harness page, or null if none arrives within `ms`. */
+export const stageAt = (page: Page, name: string, ms: number) =>
+  page
+    .waitForFunction((n) => (globalThis as any).__kadrum.timeline.find((e: Entry) => e.stage === n)?.t ?? null, name, { timeout: ms })
+    .then((h) => h.jsonValue() as Promise<number>, () => null);
+
+/** Generic input, as `--play` sends it: a visible start/play control if the game has one, the centre, then common keys. */
+export async function playInput(page: Page, gameUrl: string) {
+  const frame = page.frames().find((f) => f.url().startsWith(gameUrl.split('#')[0]!));
+  const start = frame?.getByText(/^\s*(click|tap|press)?\s*(to\s+)?(start|play|begin|continue)\b/i).first();
+  if (start && (await start.isVisible().catch(() => false))) await start.click({ timeout: 1000 }).catch(() => {});
+  const { width, height } = page.viewportSize() ?? { width: 1280, height: 720 };
+  await page.mouse.click(width / 2, height / 2);
+  for (const key of PLAY_KEYS) await page.keyboard.press(key);
+}
+
 interface EmbedOptions {
   timeout: number;
   play: boolean;
@@ -176,21 +192,12 @@ async function embed(browser: Browser, url: string, gameUrl: string, origin: str
     }
   });
   await page.goto(url);
-  const stage = (name: string, ms: number) =>
-    page
-      .waitForFunction((n) => (globalThis as any).__kadrum.timeline.find((e: Entry) => e.stage === n)?.t ?? null, name, { timeout: ms })
-      .then((h) => h.jsonValue() as Promise<number>, () => null);
-  const hello = await stage('hello', timeout);
-  const ready = hello === null ? null : await stage('ready', timeout);
+  const hello = await stageAt(page, 'hello', timeout);
+  const ready = hello === null ? null : await stageAt(page, 'ready', timeout);
   if (o.play && ready !== null) {
-    // Generic input: a visible start/play control if the page has one, then the centre, then common keys.
-    const frame = page.frames().find((f) => f.url().startsWith(gameUrl.split('#')[0]!));
-    const start = frame?.getByText(/^\s*(click|tap|press)?\s*(to\s+)?(start|play|begin|continue)\b/i).first();
     for (let i = 0; i < 6; i++) {
-      if (start && (await start.isVisible().catch(() => false))) await start.click({ timeout: 1000 }).catch(() => {});
-      await page.mouse.click(640, 360);
-      for (const key of PLAY_KEYS) await page.keyboard.press(key);
-      if ((await stage('gameplay-start', 500)) !== null) break;
+      await playInput(page, gameUrl);
+      if ((await stageAt(page, 'gameplay-start', 500)) !== null) break;
     }
   }
   await page.waitForTimeout(1000);

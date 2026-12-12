@@ -7,5 +7,12 @@
   "invalid/protocol-unsupported.json": [{ "code": "manifest.protocol-unsupported", "path": "kadrum" }],
   "invalid/capability-overlap.json": [{ "code": "manifest.field.value", "path": "capabilities" }],
   "invalid/bad-id.json": [{ "code": "manifest.field.value", "path": "id" }],
-  "invalid/multiplayer-no-compat.json": [{ "code": "manifest.field.missing", "path": "multiplayer.compat" }]
+  "invalid/multiplayer-no-compat.json": [{ "code": "manifest.field.missing", "path": "multiplayer.compat" }],
+  "invalid/category-unknown.json": [{ "code": "manifest.field.value", "path": "categories[1]" }],
+  "invalid/categories-too-many.json": [{ "code": "manifest.field.value", "path": "categories" }],
+  "invalid/category-duplicate.json": [{ "code": "manifest.field.value", "path": "categories[1]" }],
+  "invalid/description-too-long.json": [{ "code": "manifest.field.value", "path": "description" }],
+  "invalid/screenshot-escaping.json": [{ "code": "manifest.field.value", "path": "screenshots[0]" }],
+  "invalid/screenshot-not-image.json": [{ "code": "manifest.field.value", "path": "screenshots[0]" }],
+  "invalid/screenshots-too-many.json": [{ "code": "manifest.field.value", "path": "screenshots" }]
 }

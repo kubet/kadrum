@@ -6,7 +6,8 @@ if ('serviceWorker' in navigator) {
   void navigator.serviceWorker.register('/sw.js').catch(() => { /* The directory also works without offline caching. */ });
 }
 
-for (const image of document.querySelectorAll<HTMLImageElement>('[data-game-icon]')) {
+// A missing icon or screenshot uncovers the generated art underneath.
+for (const image of document.querySelectorAll<HTMLImageElement>('[data-game-icon], [data-cover]')) {
   image.addEventListener('error', () => { image.hidden = true; }, { once: true });
   if (image.complete && !image.naturalWidth) image.hidden = true;
 }
@@ -45,7 +46,7 @@ const seen = new IntersectionObserver((entries) => {
     if (entry.intersectionRatio >= 0.5) impress(entry.target as HTMLElement);
   }
 }, { threshold: 0.5 });
-document.querySelectorAll<HTMLElement>('a.card[data-creation]').forEach((card) => {
+document.querySelectorAll<HTMLElement>('[data-creation]').forEach((card) => {
   seen.observe(card);
   card.addEventListener('click', () => {
     impress(card);
@@ -82,7 +83,7 @@ if (player && fullscreen && document.fullscreenEnabled) {
 }
 const button = document.querySelector<HTMLButtonElement>('[data-launch]');
 if (stage && button) {
-  const { play: src, id, build } = stage.dataset as { play: string; id: string; build: string };
+  const { play: src, id, build, name } = stage.dataset as { play: string; id: string; build: string; name?: string };
   button.addEventListener('click', () => {
     button.closest('.stage-cover')?.remove();
     track(id, 'launch', build);
@@ -91,7 +92,7 @@ if (stage && button) {
     const session = mount(stage, {
       src,
       name: 'kadrum-directory',
-      title: document.title,
+      title: name ?? document.title,
       providers: {
         storage: {
           get: (k) => localStorage.getItem(prefix + String(k)),
@@ -118,4 +119,43 @@ if (stage && button) {
     addEventListener('blur', () => { if (!document.hasFocus()) session.control('pause'); });
     addEventListener('focus', () => session.control('resume'));
   });
+  // "Play" on a listing links here with #play: start right away.
+  if (location.hash === '#play') {
+    history.replaceState(null, '', location.pathname + location.search);
+    button.click();
+  }
+}
+
+// Screenshot gallery: links open the image on their own; with script, a dialog with previous/next.
+const lightbox = document.querySelector<HTMLDialogElement>('[data-lightbox]');
+const shots = [...document.querySelectorAll<HTMLAnchorElement>('a[data-shot]')];
+if (lightbox && shots.length && typeof lightbox.showModal === 'function') {
+  const image = lightbox.querySelector<HTMLImageElement>('[data-lightbox-image]')!;
+  const count = lightbox.querySelector('[data-shot-count]');
+  let current = 0;
+  let opener: HTMLElement | null = null;
+  const show = (i: number) => {
+    current = (i + shots.length) % shots.length;
+    image.src = shots[current]!.href;
+    image.alt = shots[current]!.querySelector('img')?.alt ?? '';
+    if (count) count.textContent = `${current + 1} / ${shots.length}`;
+  };
+  shots.forEach((a, i) =>
+    a.addEventListener('click', (e) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      opener = a;
+      show(i);
+      lightbox.showModal();
+    }),
+  );
+  lightbox.querySelector('[data-prev]')?.addEventListener('click', () => show(current - 1));
+  lightbox.querySelector('[data-next]')?.addEventListener('click', () => show(current + 1));
+  lightbox.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft') show(current - 1);
+    if (e.key === 'ArrowRight') show(current + 1);
+  });
+  // A click on the backdrop lands on the dialog element itself.
+  lightbox.addEventListener('click', (e) => { if (e.target === lightbox) lightbox.close(); });
+  lightbox.addEventListener('close', () => opener?.focus());
 }

@@ -10,6 +10,9 @@ Every finding: `{code, severity, message, file?, line?, evidence?, fix?, profile
 | `manifest.missing` | error (kadrum) / info | No `kadrum.json` |
 | `manifest.*` | error / warning | See manifest.md |
 | `entry.missing` | error | Entry HTML not in export (case mismatch named) |
+| `screenshot.missing` | error | A `screenshots` path is not in the export (case mismatch named) |
+| `screenshot.format` | error | A screenshot's content is not the format its extension names (PNG, JPEG, WebP) |
+| `screenshot.aspect` | warning | A PNG screenshot is not 16:9 (±1%); listings crop it |
 | `asset.missing` | error (HTML/CSS) / warning (JS strings) | Referenced file not in export |
 | `path.case-mismatch` | error | Reference matches a file only case-insensitively |
 | `path.root-absolute` | warning | `/path` breaks under a sub-path |

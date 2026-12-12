@@ -35,4 +35,6 @@ kadrum check <export> --profile kadrum,pwa --run --play
 
 prints PASS, ready and gameplay-start in both hosts, `installable yes`, and an offline load time. Then look at it: `kadrum serve <export>`, open it on a phone-sized viewport, play one round.
 
+Before publishing: `description` and `categories` in `kadrum.json`, then `kadrum shots <export>` for screenshots, then `kadrum pwa <export>` again (recipes/publish.md).
+
 If `kadrum` is not on PATH: `node <kadrum-repo>/packages/cli/dist/bin.js` after `pnpm build` there.

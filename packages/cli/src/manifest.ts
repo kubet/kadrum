@@ -3,12 +3,27 @@ export const SUPPORTED_PROTOCOLS = [1];
 
 export type Input = 'keyboard' | 'mouse' | 'touch' | 'gamepad';
 
+/** Fixed list: directories group games by these. */
+export const CATEGORIES = [
+  'action', 'arcade', 'puzzle', 'racing', 'sports', 'shooter', 'platformer', 'strategy',
+  'simulation', 'adventure', 'rpg', 'card', 'word', 'music', 'casual',
+] as const;
+export type Category = (typeof CATEGORIES)[number];
+export const MAX_CATEGORIES = 3;
+export const MAX_SCREENSHOTS = 6;
+export const MAX_DESCRIPTION = 160;
+
 export interface Manifest {
   kadrum: number;
   id: string;
   name: string;
   version: string;
   entry: string;
+  /** One sentence for listings. */
+  description?: string;
+  categories?: Category[];
+  /** Paths inside the export, 16:9 recommended. The first is the cover. */
+  screenshots?: string[];
   presentation?: { orientation?: 'landscape' | 'portrait' | 'any'; aspectRatio?: string; resizable?: boolean };
   input?: Input[];
   capabilities?: { required?: string[]; optional?: string[] };
@@ -28,6 +43,7 @@ const CAPABILITY = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;
 const RATIO = /^[1-9]\d*:[1-9]\d*$/;
 const INPUTS = new Set(['keyboard', 'mouse', 'touch', 'gamepad']);
 const ORIENTATIONS = new Set(['landscape', 'portrait', 'any']);
+const IMAGE = /\.(png|jpe?g|webp)$/i;
 const KNOWN = new Set([
   '$schema',
   'kadrum',
@@ -35,6 +51,9 @@ const KNOWN = new Set([
   'name',
   'version',
   'entry',
+  'description',
+  'categories',
+  'screenshots',
   'presentation',
   'input',
   'capabilities',
@@ -44,6 +63,14 @@ const KNOWN = new Set([
 ]);
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Why `p` is not a path inside the export, or null. */
+const outside = (p: string) =>
+  /^[a-z][a-z0-9+.-]*:/i.test(p) || p.startsWith('/') || p.startsWith('\\')
+    ? 'must be a path relative to the export root'
+    : p.split(/[\\/]/).includes('..')
+      ? 'must not leave the export root'
+      : null;
 
 /** Validates a parsed kadrum.json. Codes are stable; conformance/manifests pins them. */
 export function validateManifest(value: unknown): { manifest: Manifest | null; errors: Issue[]; warnings: Issue[] } {
@@ -86,12 +113,48 @@ export function validateManifest(value: unknown): { manifest: Manifest | null; e
 
   const entry = string('entry', { required: true });
   if (entry !== undefined) {
-    if (/^[a-z][a-z0-9+.-]*:/i.test(entry) || entry.startsWith('/') || entry.startsWith('\\')) {
-      err('manifest.field.value', 'entry', '"entry" must be a path relative to the export root.');
-    } else if (entry.split(/[\\/]/).includes('..')) {
-      err('manifest.field.value', 'entry', '"entry" must not leave the export root.');
-    } else if (!/\.html?$/i.test(entry)) {
-      err('manifest.field.value', 'entry', '"entry" must be an HTML file.');
+    const why = outside(entry);
+    if (why) err('manifest.field.value', 'entry', `"entry" ${why}.`);
+    else if (!/\.html?$/i.test(entry)) err('manifest.field.value', 'entry', '"entry" must be an HTML file.');
+  }
+
+  const description = string('description', { max: MAX_DESCRIPTION });
+  if (description !== undefined && /[\r\n]/.test(description)) {
+    err('manifest.field.value', 'description', '"description" must be one sentence on one line.');
+  }
+
+  if (m.categories !== undefined) {
+    const list = m.categories;
+    if (!Array.isArray(list)) err('manifest.field.type', 'categories', '"categories" must be an array.');
+    else {
+      if (list.length < 1 || list.length > MAX_CATEGORIES) {
+        err('manifest.field.value', 'categories', `"categories" takes 1 to ${MAX_CATEGORIES} values (got ${list.length}).`);
+      }
+      list.forEach((v, i) => {
+        if (!(CATEGORIES as readonly unknown[]).includes(v)) {
+          err('manifest.field.value', `categories[${i}]`, `Unknown category ${JSON.stringify(v)}. Use: ${CATEGORIES.join(', ')}.`);
+        } else if (list.indexOf(v) !== i) {
+          err('manifest.field.value', `categories[${i}]`, `Category "${v}" is listed twice.`);
+        }
+      });
+    }
+  }
+
+  if (m.screenshots !== undefined) {
+    const list = m.screenshots;
+    if (!Array.isArray(list)) err('manifest.field.type', 'screenshots', '"screenshots" must be an array.');
+    else {
+      if (list.length > MAX_SCREENSHOTS) {
+        err('manifest.field.value', 'screenshots', `"screenshots" takes at most ${MAX_SCREENSHOTS} files (got ${list.length}).`);
+      }
+      list.forEach((v, i) => {
+        const at = `screenshots[${i}]`;
+        if (typeof v !== 'string' || v.trim() === '') return void err('manifest.field.type', at, 'Each screenshot must be a non-empty path.');
+        const why = outside(v);
+        if (why) err('manifest.field.value', at, `Screenshot "${v}" ${why}.`);
+        else if (!IMAGE.test(v)) err('manifest.field.value', at, `Screenshot "${v}" must be a .png, .jpg or .webp file.`);
+        else if (list.indexOf(v) !== i) err('manifest.field.value', at, `Screenshot "${v}" is listed twice.`);
+      });
     }
   }
 
