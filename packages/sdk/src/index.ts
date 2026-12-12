@@ -12,6 +12,7 @@ import {
 export * from './protocol.js';
 
 const SDK = '@kadrum/sdk 0.1.0';
+const CONTROLS: Control[] = ['pause', 'resume', 'mute', 'unmute'];
 
 export type GameTransport = Transport<GameMessage, HostMessage>;
 
@@ -85,22 +86,19 @@ export function windowTransport(): GameTransport | null {
   };
 }
 
-export function kadrum(options: Options = {}): Kadrum {
-  const required = options.required ?? [];
-  const optional = options.optional ?? [];
-  const transport = options.transport === undefined ? windowTransport() : options.transport;
+export function kadrum({ required = [], optional = [], transport = windowTransport(), id, attachTimeoutMs = 1000 }: Options = {}): Kadrum {
   const listeners = new Map<EventName, Set<Listener>>();
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   let host: Host | null = null;
   let nextId = 1;
-  // Distinguishes this instance from earlier documents in the same frame: a reloaded game restarts call ids at 1,
-  // so results and welcomes are matched on session as well as id.
-  const session = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-  let settle: (h: Host | null) => void = () => {};
-  let unlisten = () => {};
+  // A reloaded game restarts call ids at 1.
+  const session = transport ? Math.random().toString(36).slice(2) + Date.now().toString(36) : '';
+  let settle!: (h: Host | null) => void;
+  let unlisten: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout>;
 
   const emit = (event: EventName, value?: unknown) => listeners.get(event)?.forEach((fn) => fn(value));
-  const send = (message: Record<string, unknown>) => transport?.send({ kadrum: PROTOCOL, ...message } as GameMessage);
+  const send = (type: GameMessage['type'], fields?: object) => transport?.send({ kadrum: PROTOCOL, type, ...fields } as GameMessage);
 
   const attached = new Promise<Host | null>((resolve) => {
     settle = resolve;
@@ -116,24 +114,25 @@ export function kadrum(options: Options = {}): Kadrum {
     has: (capability) => !!host?.granted.includes(capability),
     async call<T>(capability: Capability, method: string, ...args: unknown[]): Promise<T> {
       if (!host) await attached;
-      if (!host) throw new KadrumError('no_host', `No Kadrum host attached; "${capability}" is unavailable.`);
+      if (!host) throw new KadrumError('no_host', `No host for "${capability}".`);
       if (!host.granted.includes(capability)) {
         throw new KadrumError('capability_unavailable', `Host "${host.name}" did not grant "${capability}".`);
       }
       const id = nextId++;
       return new Promise<T>((resolve, reject) => {
         pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-        send({ type: 'call', session, id, capability, method, args });
+        send('call', { session, id, capability, method, args });
       });
     },
-    ready: () => send({ type: 'ready' }),
-    gameplayStart: () => send({ type: 'gameplay-start' }),
-    gameplayStop: () => send({ type: 'gameplay-stop' }),
-    complete: (data) => send(data === undefined ? { type: 'complete' } : { type: 'complete', data }),
-    event: (name, data) => send(data === undefined ? { type: 'event', name } : { type: 'event', name, data }),
+    ready: () => send('ready'),
+    gameplayStart: () => send('gameplay-start'),
+    gameplayStop: () => send('gameplay-stop'),
+    complete: (data) => send('complete', data === undefined ? undefined : { data }),
+    event: (name, data) => send('event', data === undefined ? { name } : { name, data }),
     error(error) {
-      const e = error instanceof Error ? error : new Error(String(error));
-      send({ type: 'error', error: { code: (e as Partial<KadrumError>).code ?? 'game_error', message: e.message } });
+      const code = error instanceof Error && 'code' in error ? error.code : undefined;
+      const message = error instanceof Error ? error.message : String(error);
+      send('error', { error: { code: code ?? 'game_error', message } });
     },
     on(event, listener) {
       const set = listeners.get(event) ?? new Set();
@@ -142,7 +141,11 @@ export function kadrum(options: Options = {}): Kadrum {
       return () => set.delete(listener);
     },
     destroy() {
-      unlisten();
+      transport = null;
+      clearTimeout(timer);
+      unlisten?.();
+      unlisten = undefined;
+      host = null;
       listeners.clear();
       for (const call of pending.values()) call.reject(new KadrumError('destroyed', 'Kadrum instance destroyed.'));
       pending.clear();
@@ -154,10 +157,9 @@ export function kadrum(options: Options = {}): Kadrum {
   if (!transport) {
     settle(null);
   } else {
-    const timer = setTimeout(() => settle(null), options.attachTimeoutMs ?? 1000);
-    unlisten = transport.listen((message) => {
-      if (!isMessage(message)) return;
-      const m = message as HostMessage;
+    timer = setTimeout(() => settle(null), attachTimeoutMs);
+    unlisten = transport.listen((m) => {
+      if (!transport || !isMessage(m)) return;
       if ('session' in m && m.session !== undefined && m.session !== session) return;
       if (m.type === 'reject') {
         clearTimeout(timer);
@@ -166,15 +168,15 @@ export function kadrum(options: Options = {}): Kadrum {
       }
       if (m.kadrum !== PROTOCOL) return;
       if (m.type === 'welcome') {
-        const h = m.host as Partial<Host> | undefined;
-        if (!isStringArray(m.granted) || !isStringArray(m.controls) || typeof h !== 'object' || h === null) return;
-        host = { name: String(h.name ?? 'unknown'), version: String(h.version ?? ''), granted: m.granted, controls: m.controls as Control[] };
+        const { host: h, granted, controls } = m;
+        if (typeof h?.name !== 'string' || typeof h.version !== 'string' || !isStringArray(granted)) return;
+        if (!Array.isArray(controls) || !controls.every((c) => CONTROLS.includes(c))) return;
+        host = { name: h.name, version: h.version, granted, controls };
         clearTimeout(timer);
         settle(host);
         const absent = api.missing();
         if (absent.length) {
-          send({
-            type: 'error',
+          send('error', {
             error: { code: 'capability_missing', message: `Host did not grant: ${absent.join(', ')}`, capabilities: absent },
           });
         }
@@ -189,7 +191,7 @@ export function kadrum(options: Options = {}): Kadrum {
         emit(m.action);
       }
     });
-    send({ type: 'hello', sdk: SDK, session, ...(options.id ? { id: options.id } : {}), required, optional });
+    send('hello', { sdk: SDK, session, ...(id ? { id } : {}), required, optional });
   }
 
   return api;

@@ -111,9 +111,27 @@ describe('robustness', () => {
     expect(() => t.deliver({ ...welcome(session), kadrum: 99 })).not.toThrow();
     expect(() => t.deliver({ kadrum: 1, type: 'welcome', session })).not.toThrow();
     expect(() => t.deliver({ kadrum: 1, type: 'welcome', session, host: null, granted: 'x', controls: [] })).not.toThrow();
+    t.deliver(welcome(session, { host: {} }));
+    t.deliver(welcome(session, { host: { name: 'h', version: 1 } }));
+    t.deliver(welcome(session, { controls: ['pause', 'attach'] }));
     vi.advanceTimersByTime(50);
     expect(await k.attached).toBeNull();
     vi.useRealTimers();
+  });
+
+  it('does not leave calls waiting on a destroyed transport', async () => {
+    const t = framed();
+    const k = kadrum({ transport: t.transport });
+    t.deliver(welcome(t.sent[0]!.session));
+    const call = k.call('storage', 'get', 'best');
+    k.destroy();
+    await expect(call).rejects.toMatchObject({ code: 'destroyed' });
+    expect(k.has('storage')).toBe(false);
+    await expect(k.call('storage', 'get', 'best')).rejects.toMatchObject({ code: 'no_host' });
+    t.deliver(welcome(t.sent[0]!.session));
+    expect(k.host).toBeNull();
+    k.ready();
+    expect(t.sent.map((m) => m.type)).toEqual(['hello', 'call']);
   });
 
   it('ignores results and welcomes addressed to an earlier game document', async () => {
