@@ -3,7 +3,7 @@
 #   deploy/deploy.sh root@<host> [ssh-port]
 #   SSH="ssh -i ~/.ssh/key -o IdentitiesOnly=yes" deploy/deploy.sh ...   to pick the key (servers with fail2ban ban
 #   after a few rejected keys from the agent)
-# Copies two built files; needs Node 22+ on the server (an /opt/node-v22* install or `node` on PATH).
+# Copies two built files (tar over ssh, nothing to install on the server); needs Node 22+ on the server (an /opt/node-v22* install or `node` on PATH).
 # Data in /var/lib/kadrum and the admin token in /etc/kadrum/env are created once and never touched again.
 set -eu
 SSH=${SSH:-ssh}
@@ -19,9 +19,8 @@ $SSH -p "$port" "$host" 'set -eu
     umask 077
     echo "KADRUM_ADMIN_TOKEN=$(head -c 32 /dev/urandom | base64 | tr -d "/+=")" > /etc/kadrum/env
   fi'
-rsync -az -e "$SSH -p $port" \
-  packages/directory/dist/kadrum-directory.mjs packages/directory/dist/client.bundle.js \
-  deploy/kadrum-directory.service deploy/nginx.conf "$host:/opt/kadrum/"
+tar -cf - -C packages/directory/dist kadrum-directory.mjs client.bundle.js -C ../../../deploy kadrum-directory.service nginx.conf |
+  $SSH -p "$port" "$host" 'tar -xf - --no-same-owner -C /opt/kadrum'
 $SSH -p "$port" "$host" 'set -eu
   node=$(ls -d /opt/node-v2[2-9]*/bin/node 2>/dev/null | sort -V | tail -1)
   node=${node:-$(command -v node)}
