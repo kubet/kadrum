@@ -1,4 +1,4 @@
-import { check, digest, inspect, PROFILES, report, type RunResult } from '@kadrum/cli';
+import { blankJsComments, check, digest, extractRefs, inspect, PROFILES, report, type RunResult } from '@kadrum/cli';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -168,8 +168,18 @@ describe('inspect', () => {
 });
 
 describe('comment handling', () => {
-  it('ignores references in JS and HTML comments, keeps strings and regexes intact', async () => {
-    const { extractRefs, blankJsComments } = await import('@kadrum/cli');
+  it('distinguishes division from regexes across comments and preserves asset locations', () => {
+    const js = [
+      'const rate = pixels /* "unused.jpg" */ / 60;',
+      'const slash = /* unit */ /["/]/; // "noise.png"',
+      'const src = "images/ball.png"; const url = `https://cdn.test/music.ogg`;',
+    ].join('\n');
+    expect(extractRefs('bundle.js', js, 'js').map(r => [r.raw, r.line])).toEqual([
+      ['images/ball.png', 3], ['https://cdn.test/music.ogg', 3],
+    ]);
+  });
+
+  it('ignores references in JS and HTML comments, keeps strings and regexes intact', () => {
     const js = [
       '/** @example fetchJSON("level.json") */',
       'const a = "img/a.png"; // load("img/commented.png")',

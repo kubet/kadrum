@@ -40,13 +40,20 @@ const blank = (s: string) => s.replace(/[^\n]+/g, (line) => ' '.repeat(line.leng
  * Strings, template literals and regex literals are skipped intact.
  */
 export function blankJsComments(js: string): string {
-  let out = '';
-  let i = 0;
-  let last = i; // start of the pending, unmodified slice
-  let prev = ''; // previous significant character, to tell regex literals from division
+  if (!js.includes('//') && !js.includes('/*')) return js;
+  // Skip ordinary code in bulk. Only a slash needs the preceding token to
+  // distinguish a regexp from division; don't scan backwards into a comment.
+  const special = /["'`/]/g;
   const n = js.length;
-  while (i < n) {
+  let out = '', last = 0, prev = '';
+  while (special.test(js)) {
+    let i = special.lastIndex - 1;
     const c = js[i]!;
+    if (c === '/') {
+      let before = i - 1;
+      while (before >= last && /\s/.test(js[before]!)) before--;
+      if (before >= last) prev = js[before]!;
+    }
     if (c === '"' || c === "'" || c === '`') {
       for (i++; i < n && js[i] !== c; i++) if (js[i] === '\\') i++;
       i++;
@@ -71,10 +78,8 @@ export function blankJsComments(js: string): string {
       }
       i++;
       prev = '/';
-    } else {
-      if (!/\s/.test(c)) prev = c;
-      i++;
-    }
+    } else i++;
+    special.lastIndex = i;
   }
   return out + js.slice(last);
 }
