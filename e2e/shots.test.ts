@@ -53,6 +53,28 @@ it('kadrum shots: plays the game, saves distinct 1280x720 frames, lists them in 
   await rm(dir, { recursive: true, force: true });
 });
 
+it('captures the player and falling blocks from a real canvas game before the first possible collision', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kadrum-canvas-'));
+  try {
+    await cp(fileURLToPath(new URL('../examples/canvas-game', import.meta.url)), dir, { recursive: true });
+    const saveTo = await mkdtemp(join(dir, 'static-'));
+    const { id } = JSON.parse(await readFile(join(dir, 'kadrum.json'), 'utf8'));
+    const source = { id, name: 'Source title' };
+    await writeFile(join(saveTo, 'kadrum.json'), JSON.stringify(source));
+    const r = await shots(dir, { format: 'png', at: [600], saveTo });
+    expect(JSON.parse(await readFile(join(saveTo, 'kadrum.json'), 'utf8'))).toEqual({ ...source, screenshots: r.files });
+    expect(await readFile(join(saveTo, r.files[0]!))).toEqual(await readFile(join(dir, r.files[0]!)));
+    expect(r.gameplayStart).toBe(true);
+    const { rgba } = decodePng(await readFile(join(dir, r.files[0]!)));
+    const colors = new Set<string>();
+    for (let i = 0; i < rgba.length; i += 4 * 97) colors.add(`${rgba[i]},${rgba[i + 1]},${rgba[i + 2]}`);
+    expect(colors).toContain('68,204,255');
+    expect(colors).toContain('255,85,68');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 it('kadrum shots --at: WebP by default, one frame per requested moment, older numbered files replaced', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kadrum-shots-'));
   await cp(fileURLToPath(new URL('../examples/canvas-game', import.meta.url)), dir, { recursive: true });

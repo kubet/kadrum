@@ -121,6 +121,15 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
   if (!source) throw new Error(`No ${MANIFEST_FILE} in ${dir}. Run: kadrum init ${dir}`);
   const entry = source.manifest.entry ?? 'index.html';
   if (!(await stat(join(dir, entry)).catch(() => null))?.isFile()) throw new Error(`Missing ${entry} in ${dir}. Check "entry" in ${MANIFEST_FILE}.`);
+  const outputs = [{ root: dir, source }];
+  if (options.saveTo !== undefined) {
+    const root = options.saveTo;
+    const original = root && await readManifest(root);
+    if (!original || !source.manifest.id || original.manifest.id !== source.manifest.id) {
+      throw new Error(`--save-to needs a static folder containing ${MANIFEST_FILE} with the same game id as ${dir}.`);
+    }
+    outputs.push({ root, source: original });
+  }
 
   const frames: Buffer[] = [];
   let skipped = 0;
@@ -179,15 +188,17 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
     return started;
   });
 
-  await mkdir(join(dir, 'screenshots'), { recursive: true });
+  // Capture once, preserve each manifest's own metadata and formatting.
   const files = frames.map((_, i) => `screenshots/${i + 1}.${format}`);
-  for (const [i, frame] of frames.entries()) await writeFile(join(dir, files[i]!), frame);
-  await writeFile(join(dir, MANIFEST_FILE), setJsonField(source.text, 'screenshots', files));
-  const previous = source.manifest.screenshots;
-  if (Array.isArray(previous)) {
+  for (const { root, source } of outputs) {
+    await mkdir(join(root, 'screenshots'), { recursive: true });
+    for (const [i, frame] of frames.entries()) await writeFile(join(root, files[i]!), frame);
+    await writeFile(join(root, MANIFEST_FILE), setJsonField(source.text, 'screenshots', files));
+    const previous = source.manifest.screenshots;
+    if (!Array.isArray(previous)) continue;
     for (const file of previous) {
       if (typeof file === 'string' && /^screenshots\/[1-6]\.(png|webp)$/.test(file) && !files.includes(file)) {
-        await rm(join(dir, file), { force: true });
+        await rm(join(root, file), { force: true });
       }
     }
   }

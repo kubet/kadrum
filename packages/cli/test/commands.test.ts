@@ -78,6 +78,15 @@ it('keeps existing screenshots on invalid capture requests', async () => {
   await expect(shots(dir)).rejects.toThrow(/entry/);
 });
 
+it('refuses to write shots to a different game before opening a browser', async () => {
+  const dir = await folder(), saveTo = await folder();
+  await writeFile(join(dir, 'index.html'), '<title>A</title>');
+  await writeFile(join(dir, 'kadrum.json'), '{"id":"game-a"}');
+  await writeFile(join(saveTo, 'kadrum.json'), '{"id":"game-b"}');
+  await expect(shots(dir, { saveTo })).rejects.toThrow(/--save-to.*same game id/);
+  expect(await readFile(join(saveTo, 'kadrum.json'), 'utf8')).toBe('{"id":"game-b"}');
+});
+
 it('serves trailing-slash roots and reports occupied ports to the caller', async () => {
   const dir = await folder();
   await writeFile(join(dir, 'index.html'), 'game');
