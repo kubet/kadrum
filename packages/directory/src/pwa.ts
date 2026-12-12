@@ -6,11 +6,14 @@ import { favicon, rock } from './brand.js';
 export const themeColor = rock;
 
 const icons = [192, 512].map((size) => ({ src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png', purpose: 'any maskable' }));
-const stone = ['basalt', 'herd', 'opening', 'threshold', 'earth', 'gold'].map((name) => `/assets/${name}.webp`);
-// Keep the game module out of the installation; cache it on first play.
-const shell = ['/', '/assets/style.css', '/assets/client.js', ...stone, '/manifest.webmanifest', '/icon.svg', ...icons.map(({ src }) => src)];
-const worker = String.raw`const CACHE = 'kadrum-directory-shell-v4';
+const stone = ['basalt', 'herd', 'opening', 'threshold', 'grain', 'sill', 'window'].map((name) => `/assets/${name}.webp`);
+const font = '/assets/spectral.woff2';
+const shell = ['/', '/assets/style.css', '/assets/client.js', font, ...stone, '/manifest.webmanifest', '/icon.svg'];
+// Don't download the large install icons or the player just to browse.
+const onDemand = ['/assets/game.js', '/games', ...icons.map(({ src }) => src)];
+const worker = String.raw`const CACHE = 'kadrum-directory-shell-v5';
 const SHELL = ${JSON.stringify(shell)};
+const ON_DEMAND = ${JSON.stringify(onDemand)};
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -23,7 +26,7 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (!SHELL.includes(url.pathname) && url.pathname !== '/assets/game.js' && url.pathname !== '/games' &&
+  if (!SHELL.includes(url.pathname) && !ON_DEMAND.includes(url.pathname) &&
       !(request.mode === 'navigate' && /^\/(c\/|category\/|library$|categories$|make$)/.test(url.pathname))) return;
   event.respondWith((async () => {
     let response;
@@ -61,6 +64,7 @@ export function asset(type: string, body: string | Buffer): Asset {
 
 export async function pwaAssets(css: string) {
   const assets = new Map([
+    [font, asset('font/woff2', await readFile(new URL('./brand/spectral.woff2', import.meta.url)))],
     ['/assets/style.css', asset('text/css; charset=utf-8', css)],
     ['/manifest.webmanifest', asset('application/manifest+json', JSON.stringify({
       name: 'Kadrum', short_name: 'Kadrum', id: '/', start_url: '/', display: 'standalone',

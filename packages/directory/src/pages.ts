@@ -48,6 +48,7 @@ function layout(title: string, body: string, options: Page = {}) {
 <meta name="description" content="${description}"><meta property="og:title" content="${pageTitle}"><meta property="og:description" content="${description}">
 <meta property="og:image" content="https://kadrum.dev/preview.png"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="${rock}"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/assets/spectral.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="apple-touch-icon" href="/icon-192.png"><link rel="stylesheet" href="/assets/style.css"></head>
 <body><a class="skip" href="#main">Skip to content</a>
 <header><a class="brand" aria-label="Kadrum" href="/">${mark}${lettering}</a><nav aria-label="Main">${nav}</nav></header>
@@ -67,7 +68,7 @@ function cover({ creation: c, icon }: Card, origin: string, featured = false) {
   const shot = screenshot(c, origin);
   const initial = esc(c.name[Symbol.iterator]().next().value);
   const media = shot || icon;
-  return `<span class="cover" aria-hidden="true"><span>${initial}</span>${media ? `<img src="${esc(media)}" alt="" width="640" height="360" ${featured ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" ${shot ? 'data-cover' : 'data-game-icon'}>` : ''}</span>`;
+  return `<span class="portal" aria-hidden="true"><span class="cover"><span>${initial}</span>${media ? `<img src="${esc(media)}" alt="" width="640" height="360" ${featured ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" ${shot ? 'data-cover' : 'data-game-icon'}>` : ''}</span></span>`;
 }
 
 function warning(c: Creation) {
@@ -144,7 +145,7 @@ export function listingPage(all: Card[], origin: string, category?: Category) {
 }
 
 export function libraryPage() {
-  return layout('Library', `<div id="library"><div role="status">${state('Loading games.')}</div><p hidden>Played on this device</p><ul class="grid"></ul></div>
+  return layout('Library', `<div id="library" aria-busy="true"><div role="status">${state('Loading games.')}</div><p hidden>Played on this device</p><ul class="grid"></ul></div>
 <noscript>Enable JavaScript to see games played on this device.</noscript>
 <section class="install"><h2>${glyph('install')}Install a game</h2><p>Choose <strong>Open as app</strong> on a game’s page. In the new tab, choose <strong>Install</strong> or <strong>Add to Home Screen</strong> from the browser’s menu if offered.</p></section>`, { section: 'library' });
 }

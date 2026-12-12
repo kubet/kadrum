@@ -189,7 +189,10 @@ if (library) {
     library.querySelector<HTMLElement>(':scope > p')!.hidden = !note.hidden;
     note.querySelector('p')!.textContent = items ? 'Games that report play on this device appear here.' : 'Games are unavailable right now.';
   };
-  addEventListener('pageshow', update);
+  addEventListener('pageshow', async () => {
+    await update();
+    library.removeAttribute('aria-busy');
+  });
   addEventListener('storage', (event) => {
     if (!event.key || event.key === historyKey) void update();
   });
