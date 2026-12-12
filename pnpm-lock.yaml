@@ -207,7 +207,7 @@ importers:
         specifier: workspace:*
         version: link:../host
       playwright-core:
-        specifier: '>=1.40'
+        specifier: '>=1.45'
         version: 1.66.0
 
   packages/directory:

@@ -20,7 +20,7 @@
     "@kadrum/host": "workspace:*"
   },
   "peerDependencies": {
-    "playwright-core": ">=1.40"
+    "playwright-core": ">=1.45"
   },
   "peerDependenciesMeta": {
     "playwright-core": {

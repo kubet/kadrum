@@ -65,7 +65,10 @@ async function harness(gameUrl: string) {
 import { mount } from './host.js';
 ${STORAGE}
 window.__kadrum = { timeline: [] };
-mount(document.body, { src: ${src}, name: 'kadrum-check', providers: { storage }, onTimeline: (e) => window.__kadrum.timeline.push(e) });
+mount(document.body, { src: ${src}, name: 'kadrum-check', providers: { storage }, onTimeline(e) {
+  if (e.stage === 'gameplay-start') window.__kadrum.startedAt ??= performance.now();
+  window.__kadrum.timeline.push(e);
+} });
 </script>`;
   const independent = `${head}<script type="module">
 import { connect } from './independent.js';
@@ -163,22 +166,24 @@ export async function waitForReady(page: Page, timeout: number, helloTimeout = t
   return { hello, ready: hello === null ? null : await stageAt(page, 'ready', timeout) };
 }
 
+/** Stop on the first successful action: the next key may pause, fire, or end a round. */
 export async function startPlay(page: Page, gameUrl: string) {
-  for (let i = 0; i < 6; i++) {
-    await playInput(page, gameUrl);
-    if (await stageAt(page, 'gameplay-start', 500) !== null) return true;
-  }
-  return false;
-}
-
-/** Generic input, as `--play` sends it: a visible start/play control if the game has one, the centre, then common keys. */
-export async function playInput(page: Page, gameUrl: string) {
+  if (await page.evaluate(() => (globalThis as HarnessWindow).__kadrum.timeline.some(e => e.stage === 'gameplay-start'))) return true;
   const frame = page.frames().find((f) => f.url().startsWith(gameUrl.split('#')[0]!));
   const start = frame?.getByText(/^\s*(click|tap|press)?\s*(to\s+)?(start|play|begin|continue)\b/i).first();
-  if (start && (await start.isVisible().catch(() => false))) await start.click({ timeout: 1000 }).catch(() => {});
+  const started = async () => await stageAt(page, 'gameplay-start', 350) !== null;
+  if (start && await start.isVisible().catch(() => false)) {
+    await start.click({ timeout: 1000 }).catch(() => {});
+    if (await started()) return true;
+  }
   const { width, height } = page.viewportSize() ?? { width: 1280, height: 720 };
   await page.mouse.click(width / 2, height / 2);
-  for (const key of PLAY_KEYS) await page.keyboard.press(key);
+  if (await started()) return true;
+  for (const key of PLAY_KEYS) {
+    await page.keyboard.press(key);
+    if (await started()) return true;
+  }
+  return false;
 }
 
 interface EmbedOptions {

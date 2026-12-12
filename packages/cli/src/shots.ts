@@ -4,7 +4,9 @@ import type { Page } from 'playwright-core';
 import { MANIFEST_FILE, MAX_SCREENSHOTS } from './manifest.js';
 import { changedFraction, decodePng, type Pixels } from './png.js';
 import { readManifest } from './read-manifest.js';
-import { playInput, startPlay, waitForReady, withGame } from './run.js';
+import { startPlay, waitForReady, withGame } from './run.js';
+
+const viewport = { width: 1280, height: 720 };
 
 export interface ShotsOptions {
   /** Distinct frames to keep, from 1 to 6. Default 3. */
@@ -13,6 +15,10 @@ export interface ShotsOptions {
   spanMs?: number;
   /** Explicit times in ms after play starts. Every frame is kept. */
   at?: number[];
+  /** Comma-separated controls in seconds from gameplay-start, e.g. 0:down:640:360,1:up. */
+  input?: string;
+  /** Also save to the static folder copied into the export by a build. Requires the same game id. */
+  saveTo?: string;
   format?: 'webp' | 'png';
   timeoutMs?: number;
 }
@@ -20,8 +26,85 @@ export interface ShotsOptions {
 export interface ShotsResult {
   files: string[];
   skipped: number;
+  /** Reason an automatic capture ended before collecting all requested frames. */
+  stopped?: string;
   /** False also for games without the SDK. */
   gameplayStart: boolean;
+}
+
+interface Control {
+  ms: number;
+  apply(page: Page): Promise<void>;
+}
+
+function controls(input: string): Control[] {
+  const sequence: Control[] = [];
+  for (const token of input.split(',')) {
+    const [seconds, action, ...args] = token.split(':').map((s) => s.trim());
+    const ms = Math.round(Number(seconds) * 1000);
+    const invalid = () => new Error(`Invalid --input "${token}". Use increasing seconds, e.g. 0:down:640:360,0.5:move:800:360,1:up,2:press:Space.`);
+    if (!seconds || !Number.isSafeInteger(ms) || ms < (sequence.at(-1)?.ms ?? 0)) throw invalid();
+    if (action === 'up' && !args.length) {
+      sequence.push({ ms, apply: (page) => page.mouse.up() });
+    } else if (action === 'click' || action === 'down' || action === 'move') {
+      const x = Number(args[0]), y = Number(args[1]);
+      if (args.length !== 2 || !args[0] || !args[1] || !(x >= 0 && x < viewport.width && y >= 0 && y < viewport.height)) {
+        throw new Error(`Invalid --input "${token}". Use ${action}:x:y in the 1280x720 viewport.`);
+      }
+      sequence.push({ ms, async apply(page) {
+        if (action === 'click') return page.mouse.click(x, y);
+        await page.mouse.move(x, y);
+        if (action === 'down') await page.mouse.down();
+      } });
+    } else if (action === 'press' || action === 'keydown' || action === 'keyup') {
+      const key = args[0];
+      if (!key || args.length !== 1) throw invalid();
+      const method = action === 'press' ? 'press' : action === 'keydown' ? 'down' : 'up';
+      sequence.push({ ms, apply: (page) => page.keyboard[method](key) });
+    } else throw invalid();
+  }
+  return sequence;
+}
+
+/** Drive startup animations and timers too, without letting slow rendering advance the clock. */
+async function begin(page: Page, gameUrl: string, host: string, timeout: number) {
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1000);
+  // The host module must have created the timeline before we poll it. Its game
+  // iframe may still need timers to finish loading, so start ticking before load.
+  await page.goto(host, { waitUntil: 'domcontentloaded', timeout });
+  let loading = true;
+  async function launch() {
+    await page.waitForLoadState('load', { timeout });
+    const { hello, ready } = await waitForReady(page, timeout, Math.min(timeout, 1000));
+    if (hello === null) {
+      await page.mouse.click(viewport.width / 2, viewport.height / 2);
+      return false;
+    }
+    if (ready === null) throw new Error('Game connected but did not send ready. Call ready() when input works.');
+    if (!await startPlay(page, gameUrl)) throw new Error('No gameplay-start. Start on a click or key and signal gameplayStart() before taking screenshots.');
+    return true;
+  }
+  async function tick() {
+    while (loading) {
+      await page.waitForTimeout(16);
+      if (loading) await page.clock.runFor(16);
+    }
+  }
+  const [started] = await Promise.all([launch().finally(() => { loading = false; }), tick()]);
+  return started;
+}
+
+function state(page: Page) {
+  return page.evaluate(() => {
+    const { timeline, startedAt } = (globalThis as typeof globalThis & {
+      __kadrum: { timeline: { stage: string }[]; startedAt?: number };
+    }).__kadrum;
+    const start = timeline.findIndex(({ stage }) => stage === 'gameplay-start');
+    const end = timeline.find(({ stage }, i) => stage === 'error' || stage === 'rejected' ||
+      (i > start && (stage === 'gameplay-stop' || stage === 'complete')));
+    return { elapsed: startedAt === undefined ? 0 : performance.now() - startedAt, end: end?.stage };
+  });
 }
 
 export async function shots(dir: string, options: ShotsOptions = {}): Promise<ShotsResult> {
@@ -33,6 +116,7 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
   }
   if (!Number.isInteger(count) || count < 1 || count > MAX_SCREENSHOTS) throw new Error(`--count must be an integer from 1 to ${MAX_SCREENSHOTS}.`);
   if (!Number.isFinite(spanMs) || spanMs <= 0) throw new Error('spanMs must be positive.');
+  const input = options.input === undefined ? [] : controls(options.input);
   const source = await readManifest(dir);
   if (!source) throw new Error(`No ${MANIFEST_FILE} in ${dir}. Run: kadrum init ${dir}`);
   const entry = source.manifest.entry ?? 'index.html';
@@ -40,43 +124,57 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
 
   const frames: Buffer[] = [];
   let skipped = 0;
+  let stopped: string | undefined;
   const gameplayStart = await withGame({ dir, entry }, async (browser, gameUrl, host) => {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-    await page.goto(host);
-    await waitForReady(page, timeoutMs, Math.min(timeoutMs, 5000));
-    const started = await startPlay(page, gameUrl);
-    const start = Date.now();
-    const step = spanMs / count;
+    const page = await browser.newPage({ viewport });
+    const started = await begin(page, gameUrl, host, timeoutMs);
+    const game = page.mainFrame().childFrames()[0]!;
+    const cdp = await page.context().newCDPSession(page);
     const previous: Pixels[] = [];
-    const direct = format === 'webp' && (at || count === 1) ? await page.context().newCDPSession(page) : null;
-    let next = start + step;
-    while (at ? frames.length < at.length : frames.length < count && Date.now() < start + spanMs * 2) {
-      if (at) next = start + at[frames.length]!;
-      while (Date.now() < next) {
-        await playInput(page, gameUrl);
-        await page.waitForTimeout(Math.min(400, Math.max(0, next - Date.now())));
+    let { elapsed, end } = await state(page);
+    let control = 0;
+    const step = spanMs / count;
+    let next = step;
+    while (at ? frames.length < at.length : frames.length < count && next <= spanMs * 2) {
+      const target = Math.round(at ? at[frames.length]! : next);
+      // Stop regularly on long seeks. Never fast-forward past rAF callbacks or let
+      // input, screenshot encoding or duplicate checks consume gameplay time.
+      while (!end) {
+        const action = input[control];
+        const until = Math.min(target, action?.ms ?? target);
+        if (elapsed < until) {
+          const delta = Math.min(until - elapsed, 500);
+          await page.clock.runFor(delta);
+          elapsed += delta;
+        } else if (action && action.ms <= target) {
+          await action.apply(page);
+          control++;
+        } else break;
+        end = (await state(page)).end;
       }
-      if (direct) {
-        const { data } = await direct.send('Page.captureScreenshot', { format: 'webp', quality: 88 });
-        frames.push(Buffer.from(data, 'base64'));
-        continue;
+      if (!end) {
+        // A cross-origin WebGL surface may still show the previous paint. An
+        // empty animation spans two compositor ticks without advancing game time.
+        await game.evaluate('document.documentElement.animate(null, 1).finished.then(() => {})');
+        end = (await state(page)).end;
       }
-      const png = await page.screenshot();
+      if (end) {
+        stopped = `Game reported ${end} before the ${target / 1000}s capture. Try earlier --at times or use --input to keep playing.`;
+        if (at || !frames.length) throw new Error(stopped);
+        break;
+      }
+      const frame = await cdp.send('Page.captureScreenshot', { format, quality: 88 });
       if (!at && count > 1) {
-        const pixels = decodePng(png);
-        // Retry half a step later if fewer than 0.5% of cells changed.
-        if (previous.some((p) => changedFraction(p, pixels) < 0.005)) {
+        const pixels = await thumbnail(page, format, frame.data);
+        if (previous.some((p) => changedFraction(p, pixels, 1) < 0.005)) {
           skipped++;
-          next = Date.now() + step / 2;
+          next += step / 2;
           continue;
         }
         previous.push(pixels);
       }
-      frames.push(png);
-      next = Date.now() + step;
-    }
-    if (!direct && format === 'webp') {
-      for (const [i, png] of frames.entries()) frames[i] = await toWebp(page, png);
+      frames.push(Buffer.from(frame.data, 'base64'));
+      next += step;
     }
     return started;
   });
@@ -93,22 +191,24 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
       }
     }
   }
-  return { files, skipped, gameplayStart };
+  return { files, skipped, gameplayStart, ...(stopped && { stopped }) };
 }
 
-/** Encode the exact frame that passed the comparison, without recapturing a moving game. */
-async function toWebp(page: Page, png: Buffer) {
-  const data = await page.evaluate<string>(`(async () => {
+/** Compare 8x8 cells of the actual encoded frame without decoding full-size images in Node. */
+async function thumbnail(page: Page, format: string, data: string): Promise<Pixels> {
+  const png = await page.evaluate<string>(`(async () => {
     const img = new Image();
-    img.src = 'data:image/png;base64,${png.toString('base64')}';
+    img.src = 'data:image/${format};base64,${data}';
     await img.decode();
     const canvas = document.createElement('canvas');
-    canvas.width = img.naturalWidth;
-    canvas.height = img.naturalHeight;
-    canvas.getContext('2d').drawImage(img, 0, 0);
-    return canvas.toDataURL('image/webp', 0.88).split(',')[1];
+    canvas.width = img.naturalWidth / 8;
+    canvas.height = img.naturalHeight / 8;
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL().split(',')[1];
   })()`);
-  return Buffer.from(data, 'base64');
+  return decodePng(Buffer.from(png, 'base64'));
 }
 
 /** Edit a validated JSON object without reformatting unrelated fields. */

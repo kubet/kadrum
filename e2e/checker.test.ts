@@ -7,6 +7,32 @@ import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { check, create, run } from '../packages/cli/dist/index.js';
 
+it('stops sending inputs to each host when play starts', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kadrum-viewport-'));
+  try {
+    await create(dir);
+    await writeFile(join(dir, 'index.html'), `<!doctype html><script type="module">
+      import { kadrum } from './kadrum.min.js';
+      const k = kadrum();
+      let playing = false;
+      function start() {
+        if (playing) throw new Error('unexpected input during play');
+        playing = true;
+        k.gameplayStart();
+      }
+      addEventListener('keydown', start);
+      addEventListener('pointerdown', start);
+      k.ready();
+    </script>`);
+    const result = await run({ dir, play: true });
+    expect(result.embedded.gameplayStart).not.toBeNull();
+    expect(result.independent.gameplayStart).not.toBeNull();
+    expect(result.diagnostics).toEqual([]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 it('measures hello and ready for an integrated build, with no errors', async () => {
   const r = await run({ dir: fileURLToPath(new URL('../examples/canvas-game', import.meta.url)) });
   expect(r.embedded.hello).not.toBeNull();

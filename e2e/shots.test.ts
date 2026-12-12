@@ -9,18 +9,40 @@ it('kadrum shots: plays the game, saves distinct 1280x720 frames, lists them in 
   const dir = await mkdtemp(join(tmpdir(), 'kadrum-shots-'));
   await cp(fileURLToPath(new URL('../examples/canvas-game', import.meta.url)), dir, { recursive: true });
   const before = await readFile(join(dir, 'kadrum.json'), 'utf8');
-
-  const r = await shots(dir, { format: 'png' });
+  // Encode the game clock in pixels. A stalled renderer may advance by at most
+  // 16 ms per frame; a second blind click would reset the clock.
+  await writeFile(join(dir, 'index.html'), `<!doctype html><body><script type="module">
+    import { kadrum } from './kadrum.min.js';
+    const game = kadrum();
+    let elapsed, last;
+    addEventListener('pointerdown', () => {
+      elapsed = 0;
+      last = performance.now();
+      game.gameplayStart();
+    });
+    function frame(t) {
+      if (last !== undefined) {
+        elapsed += Math.min(16, t - last);
+        last = t;
+        const v = Math.round(elapsed / 5);
+        document.body.style.background = 'rgb(' + v + ',' + v + ',80)';
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    setTimeout(() => game.ready(), 32);
+  </script>`);
+  const r = await shots(dir, { format: 'png', spanMs: 1200, input: '0.1:press:PageDown' });
   expect(r.gameplayStart).toBe(true);
-  // Falling blocks: three frames two seconds apart never look alike.
   expect(r.files).toEqual(['screenshots/1.png', 'screenshots/2.png', 'screenshots/3.png']);
   const frames = await Promise.all(r.files.map((f) => readFile(join(dir, f))));
-  for (const png of frames) expect(pngSize(png)).toEqual({ width: 1280, height: 720 });
-  // Gameplay, not a blank frame: the player and at least one block are on screen.
-  const colors = new Set<string>();
-  const { rgba } = decodePng(frames[1]!);
-  for (let i = 0; i < rgba.length; i += 4 * 97) colors.add(`${rgba[i]! >> 4},${rgba[i + 1]! >> 4},${rgba[i + 2]! >> 4}`);
-  expect(colors.size).toBeGreaterThan(2);
+  for (const [i, png] of frames.entries()) {
+    expect(pngSize(png)).toEqual({ width: 1280, height: 720 });
+    const { rgba } = decodePng(png);
+    const elapsed = rgba[0]! * 5;
+    expect(rgba.slice(-4)).toEqual(rgba.slice(0, 4));
+    expect(Math.abs(elapsed - (i + 1) * 400)).toBeLessThanOrEqual(20);
+  }
 
   // Only the new key changed, appended in the file's own style.
   const after = await readFile(join(dir, 'kadrum.json'), 'utf8');
@@ -64,4 +86,63 @@ it('kadrum shots --at: WebP by default, one frame per requested moment, older nu
   expect(result.diagnostics.filter((d) => d.severity !== 'info')).toEqual([]);
   expect(result.manifest?.screenshots).toEqual(r.files);
   await rm(dir, { recursive: true, force: true });
+});
+
+it('does not replace covers with a stopped or restarted round, and keeps earlier automatic shots', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kadrum-stop-'));
+  try {
+    await cp(fileURLToPath(new URL('../examples/canvas-game', import.meta.url)), dir, { recursive: true });
+    await writeFile(join(dir, 'index.html'), `<!doctype html><body style="background:green"><script type="module">
+      import { kadrum } from './kadrum.min.js';
+      const game = kadrum();
+      game.ready();
+      game.gameplayStart();
+      setTimeout(() => {
+        game.gameplayStop();
+        document.body.style.background = 'red';
+        addEventListener('pointerdown', () => game.gameplayStart());
+      }, 300);
+    </script>`);
+    const r = await shots(dir, { count: 2, spanMs: 400, format: 'png' });
+    expect(r.stopped).toMatch(/gameplay-stop/);
+    expect(r.files).toEqual(['screenshots/1.png']);
+    const cover = await readFile(join(dir, r.files[0]!));
+    expect(Array.from(decodePng(cover).rgba.slice(0, 3))).toEqual([0, 128, 0]);
+    const before = await readFile(join(dir, 'kadrum.json'), 'utf8');
+    await expect(shots(dir, { at: [100, 500], input: '0.4:click:50:50' })).rejects.toThrow(/gameplay-stop.*0\.5s/);
+    expect(await readFile(join(dir, 'kadrum.json'), 'utf8')).toBe(before);
+    expect(await readFile(join(dir, r.files[0]!))).toEqual(cover);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('plays timed pointer and key input on the capture clock without the SDK', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kadrum-input-'));
+  try {
+    await writeFile(join(dir, 'kadrum.json'), '{}');
+    await writeFile(join(dir, 'index.html'), `<!doctype html><body><script>
+      let x = 0, held = 0;
+      const paint = () => document.body.style.background = 'rgb(' + x + ',' + held + ',0)';
+      onpointermove = e => { if (e.buttons) { x = e.clientX; paint(); } };
+      onpointerup = () => { x = 0; paint(); };
+      onkeydown = e => { if (e.code === 'Space') { held = 255; paint(); } };
+      onkeyup = () => { held = 0; paint(); };
+    </script>`);
+    const r = await shots(dir, {
+      at: [100, 200, 300], format: 'png',
+      input: '0:down:10:100,0.05:move:120:100,0.1:keydown:Space,0.15:up,0.25:keyup:Space',
+    });
+    expect(r.gameplayStart).toBe(false);
+    const colors = await Promise.all(r.files.map(async (file) => Array.from(decodePng(await readFile(join(dir, file))).rgba.slice(0, 3))));
+    expect(colors).toEqual([[120, 255, 0], [0, 255, 0], [0, 0, 0]]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('rejects invalid input times, event names and offscreen coordinates before opening a game', async () => {
+  for (const input of ['1:up,0:down:1:2', '1:swipe', '0:click:1280:0', '0:press', ':up']) {
+    await expect(shots('.', { input })).rejects.toThrow(/--input/);
+  }
 });
