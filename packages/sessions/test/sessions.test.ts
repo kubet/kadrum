@@ -1,4 +1,4 @@
-import { handler, Registry, MAX_DESCRIPTOR_BYTES } from '@kadrum/sessions';
+import { handler, Registry, MAX_DESCRIPTOR_BYTES, sessionsProvider } from '@kadrum/sessions';
 import { describe, expect, it, vi } from 'vitest';
 
 const room = { game: 'g', build: 'sha256:aa', compat: '1', provider: 'webrtc', join: 'room-1', slots: { used: 1, max: 4 } };
@@ -39,6 +39,26 @@ describe('Registry', () => {
     await expect(r.advertise({ ...room, meta: { pad: 'x'.repeat(MAX_DESCRIPTOR_BYTES) } })).rejects.toThrow(/exceeds/);
   });
 
+  it('counts only the descriptor against the size limit when slots change', async () => {
+    const r = new Registry();
+    const descriptor = { ...room, meta: { pad: '' } };
+    descriptor.meta.pad = 'x'.repeat(MAX_DESCRIPTOR_BYTES - JSON.stringify(descriptor).length);
+    const { id, token } = await r.advertise(descriptor);
+    await r.refresh(id, token, { used: 2, max: 4 });
+    expect(r.get(id)?.slots).toEqual({ used: 2, max: 4 });
+    await expect(r.refresh(id, token, { used: 2, max: 10 })).rejects.toMatchObject({ code: 'too_large' });
+  });
+
+  it('does not extend a lease on a rejected slot change', async () => {
+    let now = 0;
+    const r = new Registry({ now: () => now });
+    const { id, token, expiresAt } = await r.advertise(room);
+    now = expiresAt - 1;
+    await expect(r.refresh(id, token, { used: -1, max: 4 })).rejects.toMatchObject({ code: 'invalid' });
+    now = expiresAt;
+    expect(r.get(id)).toBeNull();
+  });
+
   it('round-trips through a snapshot', async () => {
     const a = new Registry();
     const lease = await a.advertise(room);
@@ -69,15 +89,27 @@ describe('handler', () => {
 });
 
 describe('sessionsProvider', () => {
-  it('advertises again when the lease is lost, under the same id for the game', async () => {
-    const { sessionsProvider } = await import('@kadrum/sessions');
-    let registry = new Registry({ refreshMs: 10 });
-    const fetchImpl = ((url: string, init?: RequestInit) => handler(registry, '/s')(new Request(url, init))) as typeof fetch;
-    const p = sessionsProvider('http://x/s', fetchImpl);
+  it('replaces a lost lease once and withdraws the replacement after concurrent slot changes', async () => {
+    let registry = new Registry();
+    const p = sessionsProvider('http://x/s', (url, init) => handler(registry, '/s')(new Request(url, init)));
     const { id } = await p.advertise(room);
-    registry = new Registry({ refreshMs: 10 }); // registry restarted: the lease is gone
+    registry = new Registry();
+    await Promise.all([p.slots(id, 2, 4), p.slots(id, 3, 4)]);
+    expect(registry.list({ game: 'g' })).toMatchObject([{ slots: { used: 3, max: 4 } }]);
+    registry = new Registry();
+    await Promise.all([p.slots(id, 1, 4), p.withdraw(id)]);
+    expect(registry.list({ game: 'g' })).toEqual([]);
+  });
+
+  it('keeps the game id and follows the replacement lease’s heartbeat interval', async () => {
+    let registry = new Registry();
+    const p = sessionsProvider('http://x/s', (url, init) => handler(registry, '/s')(new Request(url, init)));
+    const { id } = await p.advertise(room);
+    registry = new Registry({ refreshMs: 10 });
+    await p.slots(id, 3, 4);
+    registry = new Registry({ refreshMs: 10 });
     await vi.waitFor(() => expect(registry.list({ game: room.game })).toHaveLength(1), { timeout: 2000, interval: 5 });
-    expect(registry.list({ game: room.game })[0]).toMatchObject({ join: room.join });
+    expect(registry.list({ game: room.game })[0]).toMatchObject({ join: room.join, slots: { used: 3, max: 4 } });
     await p.slots(id, 2, 4);
     expect(registry.list({ game: room.game })[0]!.slots).toEqual({ used: 2, max: 4 });
     await p.withdraw(id);

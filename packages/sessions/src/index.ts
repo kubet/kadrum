@@ -111,8 +111,13 @@ export class Registry {
 
   async refresh(id: string, token: string, slots?: { used: number; max: number }): Promise<{ expiresAt: number }> {
     const e = await this.owned(id, token);
+    if (slots !== undefined) {
+      const { id, expiresAt, ...descriptor } = e.session;
+      descriptor.slots = slots;
+      validateDescriptor(descriptor);
+      e.session.slots = slots;
+    }
     e.session.expiresAt = this.now() + this.expiryMs;
-    if (slots) e.session.slots = validateDescriptor({ ...e.session, slots }).slots!;
     return { expiresAt: e.session.expiresAt };
   }
 
@@ -241,28 +246,48 @@ export function sessionsProvider(baseUrl: string, fetchImpl: typeof fetch = fetc
   interface Held {
     descriptor: Record<string, unknown>;
     lease: Lease;
-    timer: ReturnType<typeof setInterval>;
+    timer?: ReturnType<typeof setInterval>;
+    pending?: Promise<void>;
   }
   const held = new Map<string, Held>();
+  const base = baseUrl.replace(/\/$/, '');
   const call = async (path: string, init: RequestInit = {}) => {
-    const r = await fetchImpl(baseUrl.replace(/\/$/, '') + path, { ...init, headers: { 'content-type': 'application/json', ...init.headers } });
+    const r = await fetchImpl(base + path, { ...init, headers: { 'content-type': 'application/json', ...init.headers } });
     if (r.status === 204) return undefined;
     const body = await r.json();
     if (!r.ok) throw Object.assign(new Error(`${body.error}: ${body.message ?? ''}`.trim()), { status: r.status });
     return body;
   };
-  const refresh = async (h: Held, slots?: { used: number; max: number }) => {
+  const advertise = (descriptor: unknown): Promise<Lease> => call('', { method: 'POST', body: JSON.stringify(descriptor) });
+  const heartbeat = (h: Held) => {
+    clearInterval(h.timer);
+    h.timer = setInterval(() => { if (!h.pending) void refresh(h); }, h.lease.refreshMs);
+  };
+  const renew = async (h: Held, slots?: { used: number; max: number }) => {
     try {
-      return await call(`/${h.lease.id}/refresh`, {
+      const result = await call(`/${h.lease.id}/refresh`, {
         method: 'POST',
         headers: { authorization: `Bearer ${h.lease.token}` },
         body: JSON.stringify(slots ? { slots } : {}),
       });
+      if (slots) h.descriptor.slots = slots;
+      return result;
     } catch (e) {
       if ((e as { status?: number }).status !== 404) throw e;
-      h.lease = (await call('', { method: 'POST', body: JSON.stringify(h.descriptor) })) as Lease;
+      const descriptor = slots ? { ...h.descriptor, slots } : h.descriptor;
+      h.lease = await advertise(descriptor);
+      h.descriptor = descriptor;
+      heartbeat(h);
       return { expiresAt: h.lease.expiresAt };
     }
+  };
+  // A lost lease must be replaced once, even when a heartbeat and a slot update overlap.
+  const refresh = (h: Held, slots?: { used: number; max: number }) => {
+    const result = h.pending ? h.pending.then(() => renew(h, slots)) : renew(h, slots);
+    const done = () => { if (h.pending === pending) delete h.pending; };
+    const pending = result.then(done, done);
+    h.pending = pending;
+    return result;
   };
   const find = (id: unknown) => {
     const h = held.get(String(id));
@@ -271,17 +296,14 @@ export function sessionsProvider(baseUrl: string, fetchImpl: typeof fetch = fetc
   };
   return {
     async advertise(descriptor: unknown) {
-      const lease = (await call('', { method: 'POST', body: JSON.stringify(descriptor) })) as Lease;
-      const h: Held = { descriptor: { ...(descriptor as Record<string, unknown>) }, lease, timer: undefined as never };
-      h.timer = setInterval(() => void refresh(h).catch(() => {}), lease.refreshMs);
+      const lease = await advertise(descriptor);
+      const h: Held = { descriptor: { ...(descriptor as Record<string, unknown>) }, lease };
+      heartbeat(h);
       held.set(lease.id, h);
       return { id: lease.id, expiresAt: lease.expiresAt };
     },
     async slots(id: unknown, used: unknown, max: unknown) {
-      const h = find(id);
-      const slots = { used: Number(used), max: Number(max) };
-      h.descriptor.slots = slots;
-      return refresh(h, slots);
+      return refresh(find(id), { used: Number(used), max: Number(max) });
     },
     list: (game: unknown, compat?: unknown) =>
       call(`?game=${encodeURIComponent(String(game))}${compat ? `&compat=${encodeURIComponent(String(compat))}` : ''}`),
@@ -289,8 +311,9 @@ export function sessionsProvider(baseUrl: string, fetchImpl: typeof fetch = fetc
     async withdraw(id: unknown) {
       const h = held.get(String(id));
       if (!h) return;
-      clearInterval(h.timer);
       held.delete(String(id));
+      if (h.pending) await h.pending;
+      clearInterval(h.timer);
       await call(`/${h.lease.id}`, { method: 'DELETE', headers: { authorization: `Bearer ${h.lease.token}` } }).catch((e) => {
         if ((e as { status?: number }).status !== 404) throw e;
       });
