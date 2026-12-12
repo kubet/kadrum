@@ -10,6 +10,10 @@ export interface ShotsOptions {
   count?: number;
   /** Time over which they are spread, from the start of play. Default 6000 ms. */
   spanMs?: number;
+  /** Capture times, in ms after play starts (at most 6). Replaces count and span; every frame is kept. */
+  at?: number[];
+  /** Default 'webp': encoded by Chromium, several times smaller than PNG. */
+  format?: 'webp' | 'png';
   /** Wait for the SDK handshake and readiness. Default 15000 ms. */
   timeoutMs?: number;
 }
@@ -25,6 +29,7 @@ export interface ShotsResult {
 
 export const SHOT_SIZE = { width: 1280, height: 720 };
 const SHOTS_DIR = 'screenshots';
+const MAX_SHOTS = 6;
 /** Frames with fewer changed cells than this look the same to a player. */
 const NEAR_IDENTICAL = 0.005;
 
@@ -33,7 +38,9 @@ const NEAR_IDENTICAL = 0.005;
  * to screenshots/1.png.., and lists them in kadrum.json "screenshots".
  */
 export async function shots(dir: string, options: ShotsOptions = {}): Promise<ShotsResult> {
-  const count = options.count ?? 3;
+  const count = Math.min(options.count ?? 3, MAX_SHOTS);
+  const at = [...(options.at ?? [])].sort((a, b) => a - b);
+  if (at.length > MAX_SHOTS) throw new Error(`At most ${MAX_SHOTS} screenshots (kadrum.json "screenshots").`);
   const span = options.spanMs ?? 6000;
   const timeout = options.timeoutMs ?? 15000;
   const manifestFile = join(dir, MANIFEST_FILE);
@@ -62,11 +69,20 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
       await playInput(page, gameUrl);
       gameplayStart = (await stageAt(page, 'gameplay-start', 500)) !== null;
     }
+    const start = Date.now();
+    for (const t of at) {
+      while (Date.now() < start + t) {
+        await playInput(page, gameUrl);
+        await page.waitForTimeout(Math.min(400, Math.max(0, start + t - Date.now())));
+      }
+      const png = await page.screenshot({ type: 'png' });
+      kept.push({ png, pixels: decodePng(png) });
+    }
     // One frame per step; a frame that looks like a kept one is retried half a step later, up to twice the span.
     const step = span / count;
     const deadline = Date.now() + span * 2;
     let next = Date.now() + step;
-    while (kept.length < count && Date.now() < deadline) {
+    while (!at.length && kept.length < count && Date.now() < deadline) {
       while (Date.now() < next) {
         await playInput(page, gameUrl);
         await page.waitForTimeout(Math.min(400, Math.max(0, next - Date.now())));
@@ -81,6 +97,7 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
         next = Date.now() + step;
       }
     }
+    if ((options.format ?? 'webp') === 'webp') for (const k of kept) k.png = await toWebp(browser, k.png);
   } finally {
     await browser.close();
     hosts.close();
@@ -88,12 +105,39 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
   }
 
   await mkdir(join(dir, SHOTS_DIR), { recursive: true });
-  const files = kept.map((_, i) => `${SHOTS_DIR}/${i + 1}.png`);
+  const files = kept.map((k, i) => `${SHOTS_DIR}/${i + 1}.${k.png.toString('latin1', 8, 12) === 'WEBP' ? 'webp' : 'png'}`);
   for (const [i, k] of kept.entries()) await writeFile(join(dir, files[i]!), k.png);
-  // Fewer distinct frames than last time: drop the numbered files this command wrote before.
-  for (let i = kept.length + 1; i <= count; i++) await rm(join(dir, SHOTS_DIR, `${i}.png`), { force: true });
+  // Drop the numbered files earlier runs wrote that this one did not (fewer frames, or the other format).
+  for (let i = 1; i <= MAX_SHOTS; i++) {
+    for (const ext of ['png', 'webp']) {
+      const f = `${SHOTS_DIR}/${i}.${ext}`;
+      if (!files.includes(f)) await rm(join(dir, f), { force: true });
+    }
+  }
   await writeFile(manifestFile, setJsonField(text, 'screenshots', files));
   return { files, skipped, gameplayStart };
+}
+
+/** Re-encodes a PNG as WebP in Chromium; returns the PNG unchanged if the browser can't encode WebP. */
+async function toWebp(browser: Awaited<ReturnType<typeof loadBrowser>>, png: Buffer): Promise<Buffer> {
+  const page = await browser.newPage();
+  try {
+    const src = JSON.stringify(`data:image/png;base64,${png.toString('base64')}`);
+    const b64 = (await page.evaluate(`(async () => {
+      const img = new Image();
+      img.src = ${src};
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      c.getContext('2d').drawImage(img, 0, 0);
+      return c.toDataURL('image/webp', 0.88).split(',')[1];
+    })()`)) as string;
+    const out = Buffer.from(b64, 'base64');
+    return out.toString('latin1', 8, 12) === 'WEBP' ? out : png;
+  } finally {
+    await page.close();
+  }
 }
 
 /** Value spans of the top-level members of a JSON object, in order. */

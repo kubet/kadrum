@@ -255,8 +255,8 @@ export async function run(options: RunOptions): Promise<RunResult> {
       add({
         code: 'runtime.host-divergence',
         severity: 'error',
-        message: `Reached ready in ${result.embedded.ready === null ? 'the independent host only' : '@kadrum/host only'}. The build depends on behavior outside the spec.`,
-        fix: 'Use only spec/host-protocol.md messages; compare both hosts with `pnpm demo`.',
+        message: `Reached ready in ${result.embedded.ready === null ? 'the independent host only' : '@kadrum/host only'}: the two hosts saw different results.`,
+        fix: 'If the export changed during the check (a rebuild or watch mode), stop that and run the check again. Otherwise talk to the host only through the SDK (kadrum.min.js), not window.parent or host globals.',
       });
     }
 

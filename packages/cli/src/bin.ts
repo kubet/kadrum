@@ -24,8 +24,9 @@ const HELP = `kadrum <command> [dir] [options]
                              --run          also launch it in headless Chromium (standalone + embedded)
                              --play         with --run: send generic input, expect gameplay-start
                              --url <url>    run against a deployed build instead of serving <dir>
-  shots <dir>              Play the export in Chromium at 1280x720 and save up to 3 distinct frames to screenshots/1.png..3.png;
-                           lists them in kadrum.json "screenshots". Run before \`kadrum pwa\`.
+  shots <dir>              Play the export in Chromium at 1280x720 and save up to 3 distinct frames from the first 6 s to
+                           screenshots/1.webp..; lists them in kadrum.json "screenshots". Run before \`kadrum pwa\`.
+                           [--at 5,60,110] seconds into play (keeps every frame)  [--count n]  [--format png]
   pwa <dir>                Make an export installable and offline: web manifest + icons (if missing),
                            service worker precaching the export (always regenerated), head tags. Run after each build.
   report <dir>             Release report for all profiles   --run
@@ -57,6 +58,9 @@ const { values: o, positionals } = parseArgs({
     token: { type: 'string' },
     creator: { type: 'string' },
     registry: { type: 'string' },
+    at: { type: 'string' },
+    count: { type: 'string' },
+    format: { type: 'string' },
     help: { type: 'boolean', short: 'h' },
   },
 });
@@ -179,16 +183,24 @@ async function main(): Promise<number> {
       if (o.json) return print(r), 0;
       print(`wrote   ${r.written.join(', ')}`);
       if (r.kept.length) print(`kept    ${r.kept.join(', ')}`);
-      print(`precache ${r.precached.files} files, ${formatBytes(r.precached.bytes)}\nnext    kadrum check ${dir} --profile kadrum,pwa --run --play`);
+      print(`precache ${r.precached.files} files, ${formatBytes(r.precached.bytes)} (store screenshots are not cached)\nnext    kadrum check ${dir} --profile kadrum,pwa --run --play`);
       return 0;
     }
     case 'shots': {
-      const r = await shots(dir, timeoutMs ? { timeoutMs } : {});
+      const at = o.at?.split(',').map((x) => Number(x.trim()) * 1000);
+      if (at?.some((t) => !Number.isFinite(t) || t < 0)) throw new Error('--at takes seconds into play, e.g. --at 5,60,110');
+      if (o.format && o.format !== 'webp' && o.format !== 'png') throw new Error('--format is webp or png');
+      const r = await shots(dir, {
+        ...(timeoutMs ? { timeoutMs } : {}),
+        ...(at ? { at } : {}),
+        ...(o.count ? { count: Number(o.count) } : {}),
+        ...(o.format ? { format: o.format as 'webp' | 'png' } : {}),
+      });
       if (o.json) return print(r), 0;
       print(`wrote   ${r.files.join(', ')}${r.skipped ? `  (${r.skipped} near-identical frame${r.skipped === 1 ? '' : 's'} skipped)` : ''}`);
       print('updated kadrum.json "screenshots"');
       if (!r.gameplayStart) print('note    generic input did not reach gameplay-start: look at the screenshots before publishing.');
-      else if (r.files.length < 3) print('note    the game looked the same for 12 s under generic input; add your own 16:9 shots to "screenshots" for more.');
+      else if (!o.at && r.files.length < 3) print('note    the game looked the same for 12 s under generic input: try --at with later moments, e.g. --at 5,60,110.');
       print(`next    kadrum pwa ${dir}   (installable games: kadrum.json changed, so sw.js is stale)\n        kadrum check ${dir} --profile kadrum,pwa --run --play`);
       return 0;
     }
