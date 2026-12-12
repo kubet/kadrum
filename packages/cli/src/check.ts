@@ -1,10 +1,10 @@
-import { open, readFile, stat } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import { join, posix } from 'node:path';
-import { digest, formatBytes, listFiles, type ExportFile } from './files.js';
+import { ExportReader, formatBytes, listFiles } from './files.js';
 import { MANIFEST_FILE, validateManifest, type Manifest } from './manifest.js';
 import { imageType, pngSize } from './png.js';
-import { PROFILES, type Profile } from './profiles.js';
-import { checkPwa } from './pwa.js';
+import { getProfile, type Profile } from './profiles.js';
+import { checkPwaSources, precache, PwaScan } from './pwa.js';
 import { classify, extractRefs, hasImportMap, isBareSpecifier, isPackageName, type Ref, type RefKind } from './refs.js';
 
 export type Severity = 'error' | 'warning' | 'info';
@@ -38,12 +38,12 @@ const kindOf = (path: string): RefKind | null =>
 const PRECOMPRESSED = /\.(br|gz|unityweb)$/i;
 const SDK_MARK = '@kadrum/sdk';
 
+const dynamic = (ref: Ref) => ref.module && /^import\s*\(/.test(ref.evidence);
+// An eager dependency matters more than a lazy import or a path-shaped string.
+const priority = (r: Ref) => r.kind !== 'js' || (r.module && !dynamic(r)) ? 2 : r.module || r.network ? 1 : 0;
+
 export async function check(dir: string, profileNames: string[] = ['kadrum']): Promise<CheckResult> {
-  const profiles = profileNames.map((name) => {
-    const p = PROFILES[name];
-    if (!p) throw new Error(`Unknown profile "${name}". Available: ${Object.keys(PROFILES).join(', ')}.`);
-    return p;
-  });
+  const profiles = profileNames.map(getProfile);
   const diagnostics: Diagnostic[] = [];
   const add = (d: Diagnostic) => diagnostics.push(d);
   const result: CheckResult = {
@@ -64,21 +64,29 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
   }
 
   const files = await listFiles(dir);
-  const byPath = new Map(files.map((f) => [f.path, f]));
+  const reader = new ExportReader(dir);
+  const byPath = new Map<string, number>();
   const byLower = new Map<string, string>();
-  const byBase = new Map<string, string[]>();
+  const byBase = new Set<string>();
+  let packedCount = 0;
+  let firstPacked = '';
   for (const f of files) {
+    byPath.set(f.path, f.size);
     byLower.set(f.path.toLowerCase(), f.path);
-    const base = posix.basename(f.path);
-    byBase.set(base, [...(byBase.get(base) ?? []), f.path]);
+    byBase.add(posix.basename(f.path));
+    result.size.total += f.size;
+    if (PRECOMPRESSED.test(f.path)) {
+      firstPacked ||= f.path;
+      packedCount++;
+    }
   }
   result.files = files.length;
-  result.size.total = files.reduce((n, f) => n + f.size, 0);
 
   // Manifest
   let manifest: Manifest | null = null;
+  let screenshots: unknown;
   if (byPath.has(MANIFEST_FILE)) {
-    const text = await readFile(join(dir, MANIFEST_FILE), 'utf8');
+    const text = await reader.text(MANIFEST_FILE);
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -87,6 +95,7 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
     }
     if (parsed !== undefined) {
       const v = validateManifest(parsed);
+      screenshots = (parsed as Partial<Manifest> | null)?.screenshots;
       for (const i of v.errors) add({ code: i.code, severity: 'error', file: MANIFEST_FILE, evidence: i.path, message: i.message });
       for (const i of v.warnings) add({ code: i.code, severity: 'warning', file: MANIFEST_FILE, evidence: i.path, message: i.message });
       manifest = v.manifest;
@@ -103,7 +112,8 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
   result.manifest = manifest;
 
   // Screenshots
-  for (const path of manifest?.screenshots ?? []) {
+  for (const screenshot of manifest?.screenshots ?? []) {
+    const path = posix.normalize(screenshot);
     if (!byPath.has(path)) {
       const near = byLower.get(path.toLowerCase());
       add({
@@ -142,7 +152,7 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
   }
 
   // Entry
-  const entry = manifest?.entry ?? 'index.html';
+  const entry = posix.normalize(manifest?.entry ?? 'index.html');
   if (!byPath.has(entry)) {
     const near = byLower.get(entry.toLowerCase());
     add({
@@ -156,30 +166,38 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
 
   // References
   const refs: Ref[] = [];
-  const texts = new Map<string, string>();
+  const pwa = profiles.some((p) => p.pwa) && byPath.has(entry) ? new PwaScan(entry, screenshots) : null;
+  let importMap = false;
   for (const f of files) {
     const kind = kindOf(f.path);
     if (!kind) continue;
-    const text = await readFile(join(dir, f.path), 'utf8');
-    texts.set(f.path, text);
-    if (text.includes(SDK_MARK)) result.sdk = true;
-    refs.push(...extractRefs(f.path, text, kind));
+    const text = await reader.text(f.path);
+    result.sdk ||= text.includes(SDK_MARK);
+    if (f.path === entry) importMap = hasImportMap(text);
+    if (kind !== 'css') pwa?.source(f.path, text);
+    const seen = new Map<string, number>();
+    for (const ref of extractRefs(f.path, text, kind)) {
+      const index = seen.get(ref.raw);
+      if (index === undefined) {
+        seen.set(ref.raw, refs.length);
+        refs.push(ref);
+      } else if (priority(ref) > priority(refs[index]!)) refs[index] = ref;
+    }
   }
 
   const inside = (p: string) => !p.startsWith('../') && p !== '..';
-  const seen = new Set<string>();
   const external: Ref[] = [];
-  const importMap = [...texts].some(([p, t]) => kindOf(p) === 'html' && hasImportMap(t));
   // Load graph for the initial-download estimate: HTML resources and static imports.
   const edges = new Map<string, string[]>();
-  const edge = (from: string, to: string) => edges.set(from, [...(edges.get(from) ?? []), to]);
+  const edge = (from: string, to: string) => {
+    const targets = edges.get(from);
+    if (targets) targets.push(to);
+    else edges.set(from, [to]);
+  };
 
   for (const ref of refs) {
-    const key = `${ref.file}\0${ref.raw}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
     const where = { file: ref.file, line: ref.line, evidence: ref.evidence };
-    const dynamicImport = ref.module && /^import\s*\(/.test(ref.evidence);
+    const dynamicImport = dynamic(ref);
 
     if (ref.module && isBareSpecifier(ref.raw)) {
       // Dynamic bare imports are often guarded Node-only branches (Emscripten glue); only static ones are certain failures.
@@ -211,10 +229,11 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
       continue;
     }
 
-    const fromFile = posix.normalize(posix.join(posix.dirname(ref.file), t.type === 'root' ? '/' : '', t.path));
-    let candidates: string[];
+    const heuristic = ref.kind === 'js' && !ref.module;
+    let primary: string;
+    let alternate: string | undefined;
     if (t.type === 'root') {
-      candidates = [posix.normalize(t.path)];
+      primary = posix.normalize(t.path);
       add({
         code: 'path.root-absolute',
         severity: 'warning',
@@ -222,24 +241,23 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
         message: `"${ref.raw}" is root-absolute; it breaks when the game is served from a sub-path (portals, Kadrum, itch.io).`,
         fix: 'Use a relative path. Vite: set `base: "./"`. Webpack: `output.publicPath = "auto"`.',
       });
-    } else if (ref.kind === 'js' && !ref.module) {
-      // fetch() resolves against the document, import.meta.url-style against the script.
-      candidates = [posix.normalize(posix.join(entryDir, t.path)), fromFile];
     } else {
-      // HTML, CSS and module specifiers resolve against the file that contains them.
-      candidates = [fromFile];
+      // fetch() resolves against the document, import.meta.url-style against the script.
+      const from = posix.dirname(ref.file);
+      primary = posix.join(heuristic ? entryDir : from, t.path);
+      if (heuristic && from !== entryDir) alternate = posix.join(from, t.path);
     }
 
-    if (!candidates.some(inside)) {
+    if (!inside(primary) && (!alternate || !inside(alternate))) {
       add({ code: 'path.outside-export', severity: 'error', ...where, message: `"${ref.raw}" points outside the export folder.`, fix: 'Copy the file into the export, or bundle it.' });
       continue;
     }
-    const hit = candidates.find((c) => byPath.has(c));
+    const hit = byPath.has(primary) ? primary : alternate && byPath.has(alternate) ? alternate : undefined;
     if (hit) {
       if (ref.kind !== 'js' || (ref.module && !dynamicImport)) edge(ref.file, hit);
       continue;
     }
-    const caseHit = candidates.map((c) => byLower.get(c.toLowerCase())).find(Boolean);
+    const caseHit = byLower.get(primary.toLowerCase()) ?? (alternate && byLower.get(alternate.toLowerCase()));
     if (caseHit) {
       add({
         code: 'path.case-mismatch',
@@ -250,7 +268,6 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
       });
       continue;
     }
-    const heuristic = ref.kind === 'js' && !ref.module;
     // Bare file names in JS strings often go through a loader base path (Phaser setPath, etc.).
     if (heuristic && !t.path.includes('/') && byBase.has(t.path)) continue;
     add({
@@ -274,17 +291,18 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
     const f = queue.pop()!;
     if (initial.has(f)) continue;
     initial.add(f);
-    queue.push(...(edges.get(f) ?? []));
+    result.size.initialEstimate += byPath.get(f)!;
+    const targets = edges.get(f);
+    if (targets) for (const target of targets) queue.push(target);
   }
 
   // Pre-compressed builds
-  const packed = files.filter((f) => PRECOMPRESSED.test(f.path));
-  if (packed.length) {
+  if (packedCount) {
     add({
       code: 'server.precompressed',
       severity: 'warning',
-      file: packed[0]!.path,
-      message: `${packed.length} pre-compressed file(s) need a matching Content-Encoding header; many static hosts and portals do not send one.`,
+      file: firstPacked,
+      message: `${packedCount} pre-compressed file(s) need a matching Content-Encoding header; many static hosts and portals do not send one.`,
       fix: 'Unity: Publishing Settings > enable Decompression Fallback, or set Compression Format to Disabled. Otherwise serve uncompressed files.',
     });
   }
@@ -303,8 +321,15 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
   }
 
   // Sizes
-  result.size.initialEstimate = [...initial].reduce((n, p) => n + (byPath.get(p) as ExportFile).size, 0);
-  for (const profile of profiles) checkBudgets(profile, result, add);
+  for (const profile of profiles) {
+    let total = result.size.total;
+    if (profile.pwa && profile.total?.some((b) => total > b.bytes)) {
+      const cache = precache(entryDir, screenshots);
+      total = 0;
+      for (const f of files) if (cache.includes(f.path)) total += f.size;
+    }
+    checkBudgets(profile, result.size.initialEstimate, total, add);
+  }
 
   // Network
   const strict = profiles.filter((p) => p.network === 'forbidden');
@@ -322,11 +347,24 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
     }
   }
 
-  result.digest = await digest(dir, files);
-  if (profiles.some((p) => p.pwa) && byPath.has(entry)) diagnostics.push(...(await checkPwa(dir, files, entry)));
+  if (pwa) for (const d of await checkPwaSources(reader, files, byPath, pwa)) add(d);
+  result.digest = await reader.digest(files);
 
   result.ok = !diagnostics.some((d) => d.severity === 'error');
   return result;
+}
+
+export function networkAtRuntime(external: string[], profiles: string[]): Diagnostic[] {
+  if (!external.length) return [];
+  const strict = profiles.filter((name) => getProfile(name).network === 'forbidden');
+  if (!strict.length) {
+    const hosts = new Set(external.map((url) => new URL(url).host));
+    return [{ code: 'runtime.external', severity: 'info', message: `Requests to other origins: ${[...hosts].join(', ')}.` }];
+  }
+  return strict.flatMap((profile) => external.map((url) => ({
+    code: 'network.forbidden', severity: 'error', profile, message: `Requested ${url} at runtime.`,
+    fix: 'Bundle the resource into the export, or drop this destination.',
+  })));
 }
 
 async function readHead(file: string, bytes: number): Promise<Buffer> {
@@ -339,8 +377,7 @@ async function readHead(file: string, bytes: number): Promise<Buffer> {
   }
 }
 
-function checkBudgets(profile: Profile, result: CheckResult, add: (d: Diagnostic) => void) {
-  const { total, initialEstimate } = result.size;
+function checkBudgets(profile: Profile, initialEstimate: number, total: number, add: (d: Diagnostic) => void) {
   for (const b of profile.initial ?? []) {
     if (initialEstimate > b.bytes) {
       add({ code: 'size.initial', severity: b.severity, profile: profile.name, message: `Initial download estimate ${formatBytes(initialEstimate)} exceeds ${b.label}.` });
@@ -354,6 +391,6 @@ function checkBudgets(profile: Profile, result: CheckResult, add: (d: Diagnostic
     }
   }
   for (const b of profile.total ?? []) {
-    if (total > b.bytes) add({ code: 'size.total', severity: b.severity, profile: profile.name, message: `Export size ${formatBytes(total)} exceeds ${b.label}.` });
+    if (total > b.bytes) add({ code: 'size.total', severity: b.severity, profile: profile.name, message: `${profile.pwa ? 'Precache' : 'Export'} size ${formatBytes(total)} exceeds ${b.label}.` });
   }
 }

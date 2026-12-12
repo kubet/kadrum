@@ -1,4 +1,4 @@
-import { check, type CheckResult, type Diagnostic } from './check.js';
+import { check, networkAtRuntime, type CheckResult, type Diagnostic } from './check.js';
 import { formatBytes } from './files.js';
 import { PROFILES } from './profiles.js';
 import type { RunResult } from './run.js';
@@ -16,24 +16,36 @@ export interface Report {
 
 /** Release report: build identity, per-profile compatibility, startup measurements, unresolved requirements. */
 export async function report(dir: string, runtime: RunResult | null = null): Promise<Report> {
-  const results: CheckResult[] = [];
-  for (const name of Object.keys(PROFILES)) results.push(await check(dir, [name]));
-  const base = results[0]!;
+  return releaseReport(await check(dir, Object.keys(PROFILES)), runtime);
+}
+
+export function releaseReport(base: CheckResult, runtime: RunResult | null): Report {
   const m = base.manifest;
   const unresolved = new Map<string, Diagnostic>();
-  for (const r of results) for (const d of r.diagnostics) if (d.severity === 'error') unresolved.set(`${d.code}\0${d.message}`, d);
-  for (const d of runtime?.diagnostics ?? []) if (d.severity === 'error') unresolved.set(`${d.code}\0${d.message}`, d);
+  const record = (d: Diagnostic) => unresolved.set(`${d.code}\0${d.message}`, d);
+  const compatibility = base.profiles.map((profile) => {
+    let errors = 0, warnings = 0;
+    for (const d of base.diagnostics) {
+      if (d.profile && d.profile !== profile) continue;
+      if (d.code === 'manifest.missing' && !PROFILES[profile]!.requireManifest) continue;
+      if (d.severity === 'warning') warnings++;
+      if (d.severity === 'error') {
+        errors++;
+        if (d.profile || profile === base.profiles[0]) record(d);
+      }
+    }
+    return { profile, ok: errors === 0, errors, warnings };
+  });
+  if (runtime) {
+    for (const d of runtime.diagnostics) if (d.severity === 'error') record(d);
+    for (const d of networkAtRuntime(runtime.external, base.profiles)) if (d.severity === 'error') record(d);
+  }
   return {
     build: { id: m?.id ?? null, version: m?.version ?? null, digest: base.digest, files: base.files, total: base.size.total, initialEstimate: base.size.initialEstimate },
     protocol: m?.kadrum ?? null,
     multiplayerCompat: m?.multiplayer?.compat ?? null,
     sdk: base.sdk,
-    compatibility: results.map((r) => ({
-      profile: r.profiles[0]!,
-      ok: r.ok,
-      errors: r.diagnostics.filter((d) => d.severity === 'error').length,
-      warnings: r.diagnostics.filter((d) => d.severity === 'warning').length,
-    })),
+    compatibility,
     runtime,
     unresolved: [...unresolved.values()],
     requires: m?.capabilities?.required ?? [],
@@ -52,7 +64,7 @@ export function reportMarkdown(r: Report): string {
     `- Protocol: ${r.protocol ?? 'none'} · Multiplayer compat: ${r.multiplayerCompat ?? 'n/a'} · SDK: ${r.sdk ? 'yes' : 'no'}`,
     `- Requires: ${r.requires.length ? r.requires.join(', ') : 'nothing'}`,
     '',
-    '| Profile | Result | Errors | Warnings |',
+    '| Profile | Static checks | Errors | Warnings |',
     '|---|---|---:|---:|',
     ...r.compatibility.map((c) => `| ${c.profile} | ${c.ok ? 'pass' : 'fail'} | ${c.errors} | ${c.warnings} |`),
     '',
@@ -63,10 +75,14 @@ export function reportMarkdown(r: Report): string {
       '## Startup (one run, local headless Chromium)',
       '',
       `- @kadrum/host: hello ${ms(e.hello)}, ready ${ms(e.ready)}, gameplay start ${ms(e.gameplayStart)}`,
-      `- Independent host: hello ${ms(r.runtime.independent.hello)}, ready ${ms(r.runtime.independent.ready)}`,
+      `- Independent host: hello ${ms(r.runtime.independent.hello)}, ready ${ms(r.runtime.independent.ready)}, gameplay start ${ms(r.runtime.independent.gameplayStart)}`,
       `- Standalone: load ${ms(r.runtime.standalone.load)}`,
       '',
     );
+    if (r.runtime.pwa) {
+      const { installable, offlineLoad } = r.runtime.pwa;
+      lines.push(`- PWA: installable ${installable === null ? 'unknown' : installable ? 'yes' : 'no'}, offline load ${ms(offlineLoad)}`, '');
+    }
   } else {
     lines.push('Startup: not measured (run with `--run`).', '');
   }

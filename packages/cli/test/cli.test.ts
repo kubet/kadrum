@@ -1,4 +1,7 @@
-import { check, digest, inspect } from '@kadrum/cli';
+import { check, digest, inspect, PROFILES, report, type RunResult } from '@kadrum/cli';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
@@ -8,6 +11,10 @@ const broken = path('./fixtures/broken');
 const example = path('../../../examples/canvas-game');
 
 describe('check', () => {
+  it.each(['constructor', 'toString', '__proto__'])('rejects inherited profile %s', async (name) => {
+    await expect(check(example, [name])).rejects.toThrow(`Unknown profile "${name}"`);
+  });
+
   it('reports each class of broken reference', async () => {
     const r = await check(broken, ['kadrum']);
     const codes = r.diagnostics.map((d) => `${d.severity}:${d.code}:${d.file ?? ''}`);
@@ -51,6 +58,71 @@ describe('check', () => {
   it('fails a missing directory with a structured diagnostic', async () => {
     const r = await check(path('./fixtures/nope'));
     expect(r.diagnostics[0]?.code).toBe('export.missing');
+  });
+});
+
+describe('report', () => {
+  it('keeps profile-specific findings separate from shared errors and warnings', async () => {
+    const r = await report(broken);
+    const expected = [];
+    const unresolved = new Map();
+    for (const profile of Object.keys(PROFILES)) {
+      const { ok, diagnostics } = await check(broken, [profile]);
+      const errors = diagnostics.filter((d) => d.severity === 'error');
+      const warnings = diagnostics.filter((d) => d.severity === 'warning');
+      expected.push({ profile, ok, errors: errors.length, warnings: warnings.length });
+      for (const error of errors) unresolved.set(`${error.code}\0${error.message}`, error);
+    }
+    expect(r.compatibility).toEqual(expected);
+    expect(r.unresolved).toEqual([...unresolved.values()]);
+  });
+
+  it('requires a missing manifest only for kadrum and hashes the original source bytes', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'kadrum-report-'));
+    try {
+      await writeFile(join(dir, 'index.html'), '<script src="https://example.org/main.js"></script>');
+      await writeFile(join(dir, 'legacy.js'), Buffer.from([0x2f, 0x2f, 0xff]));
+      const r = await report(dir);
+      expect(r.build.digest).toBe(await digest(dir));
+      expect(r.compatibility).toEqual(expect.arrayContaining([
+        { profile: 'kadrum', ok: false, errors: 1, warnings: 0 },
+        { profile: 'web', ok: true, errors: 0, warnings: 0 },
+        { profile: 'gamesnacks', ok: false, errors: 1, warnings: 0 },
+        { profile: 'pwa', ok: false, errors: 3, warnings: 1 },
+      ]));
+      expect(r.unresolved.map((d) => d.code)).toContain('manifest.missing');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('includes runtime errors and network policy failures without changing the static profile results', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'kadrum-report-'));
+    try {
+      await writeFile(join(dir, 'kadrum.json'), JSON.stringify({ kadrum: 1, id: 'r1', name: 'Report', version: '1', entry: 'play.htm' }));
+      await writeFile(join(dir, 'play.htm'), '<title>Play</title>');
+      const runtime: RunResult = {
+        gameUrl: 'https://example.org/play.htm',
+        embedded: { hello: 3, ready: 10, gameplayStart: null },
+        independent: { hello: 4, ready: 12, gameplayStart: null },
+        standalone: { load: 9 },
+        external: ['https://example.org/levels'],
+        diagnostics: [{ severity: 'error', code: 'runtime.error', message: 'Level failed to load' }],
+      };
+      const r = await report(dir, runtime);
+      expect(r.runtime).toEqual(runtime);
+      expect(r.unresolved).toContainEqual(runtime.diagnostics[0]);
+      expect(r.compatibility.find((c) => c.profile === 'kadrum')?.ok).toBe(true);
+      expect(r.unresolved).toContainEqual(expect.objectContaining({ code: 'network.forbidden', profile: 'gamesnacks', message: expect.stringContaining('/levels') }));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('reports a missing export once and fails every profile', async () => {
+    const r = await report(path('./fixtures/nope'));
+    expect(r.compatibility).toEqual(Object.keys(PROFILES).map((profile) => ({ profile, ok: false, errors: 1, warnings: 0 })));
+    expect(r.unresolved.map((d) => d.code)).toEqual(['export.missing']);
   });
 });
 

@@ -53,7 +53,7 @@ export const PROFILES: Record<string, Profile> = {
     description: 'Installable app that starts offline, from any sub-path.',
     requireManifest: false,
     pwa: true,
-    total: [{ bytes: 30e6, severity: 'warning', label: 'Kadrum guidance: 30 MB precached for offline play (the whole export)' }],
+    total: [{ bytes: 30e6, severity: 'warning', label: 'Kadrum guidance: 30 MB precached for offline play' }],
   },
   gamesnacks: {
     name: 'gamesnacks',
@@ -62,3 +62,8 @@ export const PROFILES: Record<string, Profile> = {
     network: 'forbidden',
   },
 };
+
+export function getProfile(name: string): Profile {
+  if (!Object.hasOwn(PROFILES, name)) throw new Error(`Unknown profile "${name}". Available: ${Object.keys(PROFILES).join(', ')}.`);
+  return PROFILES[name]!;
+}
