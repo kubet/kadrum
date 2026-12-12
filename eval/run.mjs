@@ -16,6 +16,13 @@ const { values: o } = parseArgs({
   options: { only: { type: 'string' }, attempts: { type: 'string', default: '1' }, parallel: { type: 'string', default: '3' }, 'dry-run': { type: 'boolean' } },
 });
 const cfg = JSON.parse(readFileSync(join(root, 'eval/tasks.json'), 'utf8'));
+// The agent command comes from the environment, so no agent or model name is written into the repo.
+// It must take the prompt as its last argument and print its transcript as JSON lines.
+cfg.agent.command = (process.env.KADRUM_EVAL_AGENT ?? '').trim().split(/\s+/).filter(Boolean);
+if (!cfg.agent.command.length) {
+  console.error('Set KADRUM_EVAL_AGENT to the agent command, e.g. KADRUM_EVAL_AGENT="my-agent -p --mode json"');
+  process.exit(2);
+}
 const [onlyTask, onlyCond] = (o.only ?? '').split(':');
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const out = join(root, 'eval/results', stamp);

@@ -39,7 +39,7 @@ pnpm install && pnpm build        # build fails if the SDK exceeds 10 KiB gzip
 pnpm test                         # unit + conformance (both hosts)
 pnpm e2e                          # browser tests: both hosts, standalone, directory, sessions, checker
 pnpm verify                       # all of the above + check the example
-node eval/run.mjs --only runner   # agent eval (omp, gpt-6.2-sol by default: eval/tasks.json)
+KADRUM_EVAL_AGENT="<agent command>" node eval/run.mjs --only runner   # agent eval (eval/README.md)
 ```
 
 `kadrum` from a checkout: `node packages/cli/dist/bin.js`, or `pnpm link --global` in `packages/cli`. `--run` needs Chromium: `npx playwright-core install chromium`, or an installed Chrome.
@@ -74,4 +74,4 @@ if ((await k.attached) && k.has('storage')) await k.call('storage', 'get', 'best
 | Directory | Store with categories, covers from pinned builds, signed names ([spec](spec/names.md)), uploads re-checked, public game origin |
 | Sessions | Registry with hashed owner tokens; the provider recovers lost leases; no gameplay transport |
 | Verse | `kadrum publish --verse` via the `verse` CLI, bound to the requested app name |
-| Agent eval | 6/6 new games accepted with and without Kadrum tools (gpt-6.2-sol): the gate does not separate the arms yet ([results](eval/README.md#results)) |
+| Agent eval | 6/6 new games accepted with and without Kadrum tools: the gate does not separate the arms yet ([results](eval/README.md#results)) |

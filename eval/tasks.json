@@ -1,8 +1,5 @@
 {
-  "agent": {
-    "command": ["omp", "-p", "--no-session", "--mode", "json", "--model", "gpt-6.2-sol", "--thinking", "medium"],
-    "minutes": 30
-  },
+  "agent": { "minutes": 30 },
   "conditions": ["kadrum", "bare"],
   "tasks": [
     {

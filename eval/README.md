@@ -14,17 +14,17 @@ Accepted only if all hold, judged by the same checker for both conditions:
 5. top-level, the screen changes under input (screenshots at 390×844 and 1280×720 are kept).
 
 ```sh
-node eval/run.mjs                        # every task × condition, 3 at a time
-node eval/run.mjs --only runner:kadrum   # one
+KADRUM_EVAL_AGENT="<agent command>" node eval/run.mjs                        # every task × condition, 3 at a time
+KADRUM_EVAL_AGENT="<agent command>" node eval/run.mjs --only runner:kadrum   # one
 ```
 
-Agent and model: `eval/tasks.json` (default `omp`, `gpt-6.2-sol`, 30 min per run, killed with its process group after that). Games are made outside the repo with a restricted PATH. Each run keeps the game, the transcript (tokens, cost), `check.json` and screenshots under `eval/results/<stamp>/`.
+Agent: the command in `KADRUM_EVAL_AGENT` (prompt as its last argument, JSON-lines transcript on stdout), 30 min per run (`eval/tasks.json`), killed with its process group after that. Games are made outside the repo with a restricted PATH. Each run keeps the game, the transcript (tokens, cost), `check.json` and screenshots under `eval/results/<stamp>/`.
 
 ## Results
 
-2026-12-12, commit `ef00694`, omp + `gpt-6.2-sol` (thinking medium), one attempt each:
+2026-12-12, commit `ef00694`, one coding agent, one attempt each:
 
-| Task | Condition | Accepted | Minutes | Tokens | Cost reported by omp ($) | Export size |
+| Task | Condition | Accepted | Minutes | Tokens | Cost reported by the agent ($) | Export size |
 |---|---|---|---:|---:|---:|---:|
 | breakout | bare | yes | 9.2 | 0.83 M | 0.35 | 36 kB |
 | breakout | kadrum | yes | 9.8 | 0.98 M | 0.43 | 60 kB |
