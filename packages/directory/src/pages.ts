@@ -85,6 +85,7 @@ code{font: .85em/1.5 ui-monospace,monospace}
 .outbound{padding:18px;background:var(--surface);border:1px solid var(--line);border-radius:16px}
 .info{border-bottom:1px solid var(--line);padding-block:22px}
 .info h2{margin-bottom:14px}
+.player-actions{display:flex;gap:8px;flex-wrap:wrap}.player-actions a.button{text-decoration:none}
 .facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 16px;align-items:baseline}
 .facts dt{font-weight:650}
 .facts a{color:var(--accent)}
@@ -200,9 +201,9 @@ export function creationPage(c: Creation, m: Metrics, gameOrigin: string, remixe
   const latest = c.releases.at(-1);
   const play =
     c.kind === 'build' && latest
-      ? `<div class="player" data-player><div class="stage" data-play="${esc(`${gameOrigin}/${latest.digest.replace(':', '-')}/${c.entry}`)}" data-id="${esc(c.id)}" data-build="${esc(latest.digest)}">
+      ? `<div class="player" data-player><div class="stage" data-play="${esc(`${gameOrigin}/${encodeURIComponent(c.id)}/${c.entry}`)}" data-id="${esc(c.id)}" data-build="${esc(latest.digest)}">
 <div class="stage-cover">${artwork(c, icon, 'stage')}<button class="button primary" type="button" data-launch>${playIcon} Play</button></div></div>
-<div class="player-bar"><span class="mute" role="status">Game stage</span><button class="button" type="button" data-fullscreen disabled>${fullscreenIcon}<span>Fullscreen</span></button></div></div>`
+<div class="player-bar"><span class="mute" role="status">Game stage</span><span class="player-actions"><a class="button" href="${esc(`${gameOrigin}/${encodeURIComponent(c.id)}/`)}" target="_blank" rel="noopener" title="Opens the game on its own page, where the browser offers to install it">Open as app</a> <button class="button" type="button" data-fullscreen disabled>${fullscreenIcon}<span>Fullscreen</span></button></span></div></div>`
       : `<div class="outbound"><a class="button primary" href="${esc(c.url)}" rel="noopener" target="_blank" data-outbound="${esc(c.id)}">${playIcon} Play on ${esc(new URL(c.url!).hostname)}</a></div>`;
   const releases = c.releases.slice().reverse().map((r) =>
     `<tr><td>${esc(r.version)}</td><td><code title="${esc(r.digest)}">${esc(r.digest.replace(/^sha256:/, '').slice(0, 8))}</code></td><td>${esc(r.at.slice(0, 10))}</td><td>${r.check.ok ? 'Pass' : `${esc(r.check.errors)} ${r.check.errors === 1 ? 'error' : 'errors'}`}</td></tr>`).join('');

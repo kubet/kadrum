@@ -43,43 +43,59 @@ export interface Served {
 }
 
 /**
+ * Serves `path` (decoded, starting with "/") from inside `root`: index.html for folders, 404 for anything missing,
+ * 403 for paths that escape `root`. `headers` override the default `cache-control: no-store`.
+ */
+export async function sendFile(res: ServerResponse, root: string, path: string, headers: Record<string, string> = {}): Promise<void> {
+  const base = normalize(root);
+  let file = normalize(join(base, path));
+  if (file !== base && !file.startsWith(base + sep)) return void res.writeHead(403).end();
+  const s = await stat(file).catch(() => null);
+  if (s?.isDirectory()) file = join(file, 'index.html');
+  const f = s?.isDirectory() ? await stat(file).catch(() => null) : s;
+  if (!f?.isFile()) return void res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
+  res.writeHead(200, {
+    'content-type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
+    'content-length': f.size,
+    'cache-control': 'no-store',
+    ...headers,
+  });
+  createReadStream(file)
+    .on('error', () => res.destroy())
+    .pipe(res);
+}
+
+/** Decoded request path, or null for a malformed URL (answer 400). */
+export function requestPath(req: IncomingMessage): string | null {
+  try {
+    const p = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+    return p.includes('\0') ? null : p;
+  } catch {
+    return null;
+  }
+}
+
+/** Runs an async request handler; a thrown error becomes a 500 instead of an unhandled rejection. */
+export const guarded = (fn: (req: IncomingMessage, res: ServerResponse) => Promise<void>) => (req: IncomingMessage, res: ServerResponse) => {
+  fn(req, res).catch(() => {
+    if (!res.headersSent) res.writeHead(500, { 'content-type': 'text/plain' });
+    res.end();
+  });
+};
+
+/**
  * Static file server with correct MIME types. No directory listings, no SPA fallback: a 404 stays a 404.
  * `prefix` mounts the folder under a sub-path (e.g. "/game/"), the way portals and directories serve builds.
  */
 export function serve(root: string, port = 0, headers: Record<string, string> = {}, prefix = '/', host = '127.0.0.1'): Promise<Served> {
-  const base = normalize(root);
-  const server = createServer((req, res) => {
-    handle(req, res).catch(() => {
-      if (!res.headersSent) res.writeHead(500, { 'content-type': 'text/plain' });
-      res.end();
-    });
-  });
-  const handle = async (req: IncomingMessage, res: ServerResponse) => {
-    let full: string;
-    try {
-      full = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
-    } catch {
-      return void res.writeHead(400, { 'content-type': 'text/plain' }).end('bad request');
-    }
-    if (full.includes('\0')) return void res.writeHead(400, { 'content-type': 'text/plain' }).end('bad request');
-    if (!full.startsWith(prefix)) return void res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
-    const path = '/' + full.slice(prefix.length);
-    let file = normalize(join(base, path));
-    if (file !== base && !file.startsWith(base + sep)) return void res.writeHead(403).end();
-    const s = await stat(file).catch(() => null);
-    if (s?.isDirectory()) file = join(file, 'index.html');
-    const f = s?.isDirectory() ? await stat(file).catch(() => null) : s;
-    if (!f?.isFile()) return void res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
-    res.writeHead(200, {
-      'content-type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
-      'content-length': f.size,
-      'cache-control': 'no-store',
-      ...headers,
-    });
-    createReadStream(file)
-      .on('error', () => res.destroy())
-      .pipe(res);
-  };
+  const server = createServer(
+    guarded(async (req, res) => {
+      const full = requestPath(req);
+      if (full === null) return void res.writeHead(400, { 'content-type': 'text/plain' }).end('bad request');
+      if (!full.startsWith(prefix)) return void res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
+      await sendFile(res, root, '/' + full.slice(prefix.length), headers);
+    }),
+  );
   return new Promise((resolve) => {
     server.listen(port, host, () => {
       const { port: p } = server.address() as AddressInfo;

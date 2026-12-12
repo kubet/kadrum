@@ -8,9 +8,9 @@ User=kadrum
 WorkingDirectory=/opt/kadrum
 Environment=NODE_ENV=production
 Environment=KADRUM_GAME_ORIGIN=https://play.kadrum.dev
-# KADRUM_ADMIN_TOKEN=<random>: uploads need it while the directory is curated.
+# KADRUM_ADMIN_TOKEN: uploads need it while the directory is curated.
 EnvironmentFile=/etc/kadrum/env
-ExecStart=/usr/bin/node packages/directory/dist/bin.js serve --data /var/lib/kadrum --port 4000 --game-port 4001
+ExecStart=@NODE@ /opt/kadrum/kadrum-directory.mjs serve --data /var/lib/kadrum --port 4000 --game-port 4001
 Restart=always
 RestartSec=2
 NoNewPrivileges=true

@@ -115,6 +115,32 @@ describe('directory', () => {
     await rm(game, { recursive: true, force: true });
   });
 
+  it('serves the latest release at /<id>/ and every release at its digest', async () => {
+    const { writeFile, readFile } = await import('node:fs/promises');
+    const game = await gameCopy('test.latest');
+    const key = join(keys, 'latest.pem');
+    const first = (await (await upload(d.url, game, key, { seq: 1 })).json()).creation.releases[0].digest;
+    await writeFile(join(game, 'index.html'), (await readFile(join(game, 'index.html'), 'utf8')).replace('<title>', '<title>v2 '));
+    const second = (await (await upload(d.url, game, key, { seq: 2 })).json()).creation.releases[1].digest;
+    const latest = await fetch(`${d.gameUrl}test.latest/index.html`);
+    expect([latest.headers.get('x-kadrum-build'), latest.headers.get('cache-control')]).toEqual([second, 'no-cache']);
+    expect(await latest.text()).toContain('<title>v2 ');
+    const pinned = await fetch(`${d.gameUrl}${first.replace(':', '-')}/index.html`);
+    expect(pinned.headers.get('cache-control')).toContain('immutable');
+    expect(await pinned.text()).not.toContain('<title>v2 ');
+    const bare = await fetch(`${d.gameUrl}test.latest`, { redirect: 'manual' });
+    expect([bare.status, bare.headers.get('location')]).toEqual([301, '/test.latest/']);
+    // Raw request: fetch would normalize the dots away before sending.
+    const { request } = await import('node:http');
+    const raw = (path: string) =>
+      new Promise<number>((resolve) => request(new URL(d.gameUrl), { path }, (r) => (r.resume(), resolve(r.statusCode!))).end());
+    expect([403, 404]).toContain(await raw('/test.latest/../../../../etc/passwd'));
+    expect([403, 404]).toContain(await raw('/test.latest/%2e%2e/%2e%2e/%2e%2e/etc/passwd'));
+    expect([403, 404]).toContain(await raw('/test.latest/..%2f..%2f..%2f..%2fetc%2fpasswd'));
+    expect((await fetch(`${d.gameUrl}no.such.game/index.html`)).status).toBe(404);
+    await rm(game, { recursive: true, force: true });
+  });
+
   it('refuses unsigned, forged, mismatched, replayed and foreign releases', async () => {
     const { pack } = await import('@kadrum/cli');
     const game = await gameCopy('test.owned');
@@ -201,7 +227,7 @@ describe('public game origin', () => {
     const pub = await startDirectory({ dataDir: dir, gameOrigin: 'https://play.example.com' });
     await addCreation(pub.store, { dir: example });
     const page = await (await fetch(`${pub.url}c/kadrum.example.dodge`)).text();
-    expect(page).toContain('data-play="https://play.example.com/sha256-');
+    expect(page).toContain('data-play="https://play.example.com/kadrum.example.dodge/index.html"');
     expect(pub.gameUrl).toBe('https://play.example.com/');
     await pub.close();
     await rm(dir, { recursive: true, force: true });

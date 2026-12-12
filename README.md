@@ -12,6 +12,8 @@ kadrum publish my-game --directory https://kadrum.example # signed release: @<yo
 
 Agents get the guide with `kadrum skill`.
 
+Kadrum hosts static games only: a release is a folder of files served as is, at `play.<directory>/<id>/` (latest) and `play.<directory>/sha256-<digest>/` (pinned). Nothing a creator uploads runs on the server; games with their own backend are listed by URL.
+
 ## Layout
 
 | Path | What |

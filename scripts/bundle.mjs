@@ -9,11 +9,24 @@ const bundles = [
   { in: 'packages/sdk/src/index.ts', out: 'packages/sdk/dist/kadrum.min.js', budget: SDK_BUDGET },
   { in: 'packages/host/src/index.ts', out: 'packages/host/dist/kadrum-host.min.js' },
   { in: 'packages/directory/src/client.ts', out: 'packages/directory/dist/client.bundle.js' },
+  // The whole directory server in one file: deploys need no package manager or node_modules.
+  { in: 'packages/directory/src/bin.ts', out: 'packages/directory/dist/kadrum-directory.mjs', node: true },
 ];
 
 let failed = false;
 for (const b of bundles) {
-  const r = await build({ entryPoints: [b.in], outfile: b.out, bundle: true, minify: true, format: 'esm', target: 'es2022', write: true, metafile: true });
+  const r = await build({
+    entryPoints: [b.in],
+    outfile: b.out,
+    bundle: true,
+    minify: !b.node,
+    format: 'esm',
+    target: b.node ? 'node22' : 'es2022',
+    platform: b.node ? 'node' : 'browser',
+    external: b.node ? ['playwright-core'] : [],
+    write: true,
+    metafile: true,
+  });
   const bytes = Object.values(r.metafile.outputs)[0].bytes;
   const { readFile } = await import('node:fs/promises');
   const gz = gzipSync(await readFile(b.out), { level: 9 }).length;

@@ -1,4 +1,4 @@
-import { check, digest, serve, unpack, verifyRelease, type SignedRelease } from '@kadrum/cli';
+import { check, digest, guarded, requestPath, sendFile, unpack, verifyRelease, type SignedRelease } from '@kadrum/cli';
 import { handler, Registry } from '@kadrum/sessions';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -141,9 +141,27 @@ export async function startDirectory(options: DirectoryOptions) {
   const registry = new Registry();
   const sessions = handler(registry, '/api/sessions');
   const clientJs = await readFile(fileURLToPath(new URL('./client.bundle.js', import.meta.url))).catch(() => null);
-  // Every game path starts with its build digest, so a response never changes: cache it for a year.
-  const games = await serve(join(options.dataDir, 'builds'), options.gamePort ?? 0, { 'cache-control': 'public, max-age=31536000, immutable' }, '/', options.host);
-  const gameOrigin = (options.gameOrigin ?? games.url).replace(/\/$/, '');
+  // Games origin. Static files only: nothing a creator uploads ever runs here.
+  //   /sha256-<hex>/...  one release, never changes: cached for a year
+  //   /<id>/...          the latest release: a stable URL, so installed games (PWA scope) receive updates
+  const builds = join(options.dataDir, 'builds');
+  const games = createServer(
+    guarded(async (req, res) => {
+      const path = requestPath(req);
+      if (path === null) return void res.writeHead(400, { 'content-type': 'text/plain' }).end('bad request');
+      const [, first = '', ...rest] = path.split('/');
+      if (/^sha256-[0-9a-f]{64}$/.test(first)) return sendFile(res, builds, path, { 'cache-control': 'public, max-age=31536000, immutable' });
+      const c = store.creations.get(first);
+      const latest = c?.kind === 'build' ? c.releases.at(-1) : undefined;
+      if (!latest) return void res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
+      if (!rest.length) return void res.writeHead(301, { location: `/${encodeURIComponent(first)}/` }).end();
+      const headers = { 'cache-control': 'no-cache', 'x-kadrum-build': latest.digest };
+      return sendFile(res, builds, `/${latest.digest.replace(':', '-')}/${rest.join('/')}`, headers);
+    }),
+  );
+  await new Promise<void>((r) => games.listen(options.gamePort ?? 0, options.host ?? '127.0.0.1', r));
+  const localGames = `http://127.0.0.1:${(games.address() as AddressInfo).port}`;
+  const gameOrigin = (options.gameOrigin ?? localGames).replace(/\/$/, '');
   const assets = pwaAssets();
   const artwork = buildArtwork(options.dataDir);
 
@@ -269,7 +287,7 @@ export async function startDirectory(options: DirectoryOptions) {
     async close() {
       clearInterval(healthTimer);
       await new Promise((r) => server.close(r));
-      await games.close();
+      await new Promise((r) => games.close(r));
     },
   };
 }
