@@ -19,7 +19,7 @@ $SSH -p "$port" "$host" 'set -eu
     umask 077
     echo "KADRUM_ADMIN_TOKEN=$(head -c 32 /dev/urandom | base64 | tr -d "/+=")" > /etc/kadrum/env
   fi'
-tar -cf - -C packages/directory/dist kadrum-directory.mjs client.bundle.js game.bundle.js -C ../../../deploy kadrum-directory.service nginx.conf |
+tar -cf - -C packages/directory/dist kadrum-directory.mjs client.bundle.js game.bundle.js brand -C ../../../deploy kadrum-directory.service nginx.conf |
   $SSH -p "$port" "$host" 'tar -xf - --no-same-owner -C /opt/kadrum'
 $SSH -p "$port" "$host" 'set -eu
   node=$(ls -d /opt/node-v2[2-9]*/bin/node 2>/dev/null | sort -V | tail -1)

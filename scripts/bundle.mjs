@@ -39,6 +39,7 @@ for (const b of bundles) {
   console.log(`${b.out.padEnd(44)} ${String(bytes).padStart(7)} B  ${String(gz).padStart(6)} B gzip${b.budget ? `  budget ${b.budget} ${over ? 'EXCEEDED' : 'ok'}` : ''}`);
 }
 
+await cp('packages/directory/src/brand', 'packages/directory/dist/brand', { recursive: true });
 // Single-file types for projects that vendor kadrum.min.js instead of installing the package.
 {
   const strip = (s) => s.replace(/^import .*from '\.\/protocol\.js';\n/gm, '').replace(/^export \* from '\.\/protocol\.js';\n/gm, '').replace(/^\/\/# sourceMappingURL=.*$/gm, '');
