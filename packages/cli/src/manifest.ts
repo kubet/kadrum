@@ -39,6 +39,9 @@ export interface Issue {
 }
 
 const ID = /^[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/;
+export function slug(name: string) {
+  return name.toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/^[-.]+/, '').slice(0, 64).replace(/[-.]+$/, '') || 'game';
+}
 const CAPABILITY = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;
 const RATIO = /^[1-9]\d*:[1-9]\d*$/;
 const INPUTS = new Set(['keyboard', 'mouse', 'touch', 'gamepad']);
@@ -106,7 +109,7 @@ export function validateManifest(value: unknown): { manifest: Manifest | null; e
 
   const id = string('id', { required: true });
   if (id !== undefined && !ID.test(id)) {
-    err('manifest.field.value', 'id', '"id" must be 2-64 chars of a-z, 0-9, "." or "-", starting and ending alphanumeric.');
+    err('manifest.field.value', 'id', '"id" must be 1-64 chars of a-z, 0-9, "." or "-", starting and ending alphanumeric.');
   }
   string('name', { required: true, max: 80 });
   string('version', { required: true, max: 64 });

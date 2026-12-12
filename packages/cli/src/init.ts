@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import { MANIFEST_FILE, type Manifest } from './manifest.js';
+import { MANIFEST_FILE, slug, validateManifest, type Manifest } from './manifest.js';
 
 export interface InitOptions {
   id?: string;
@@ -8,9 +8,6 @@ export interface InitOptions {
   entry?: string;
   force?: boolean;
 }
-
-const slug = (s: string) =>
-  s.toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 64) || 'game';
 
 /** Writes a minimal kadrum.json into `dir`. Refuses to overwrite unless `force`. */
 export async function init(dir: string, options: InitOptions = {}): Promise<{ path: string; manifest: Manifest }> {
@@ -24,6 +21,8 @@ export async function init(dir: string, options: InitOptions = {}): Promise<{ pa
     version: pkg?.version ?? '0.1.0',
     entry: options.entry ?? 'index.html',
   };
+  const { errors } = validateManifest(manifest);
+  if (errors.length) throw new Error(errors[0]!.message);
   await writeFile(path, JSON.stringify({ $schema: 'https://raw.githubusercontent.com/kubet/kadrum/main/spec/manifest.schema.json', ...manifest }, null, 2) + '\n', {
     flag: options.force ? 'w' : 'wx',
   });

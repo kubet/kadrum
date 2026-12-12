@@ -24,13 +24,13 @@ Lives at the root of the export. JSON Schema: [manifest.schema.json](manifest.sc
 | Field | Required | Rule |
 |---|---|---|
 | `kadrum` | yes | Protocol version. Integer. Currently `1`. |
-| `id` | yes | 2–64 chars, `a-z 0-9 . -`, alphanumeric at both ends. Stable across releases. |
+| `id` | yes | 1–64 chars, `a-z 0-9 . -`, alphanumeric at both ends. Stable across releases. |
 | `name` | yes | ≤ 80 chars. |
 | `version` | yes | Creator's release label, ≤ 64 chars. Free-form; the build digest is the exact identity. |
 | `entry` | yes | Relative path to an `.html` file inside the export. No leading `/`, no `..`, no scheme. |
 | `description` | no | One sentence for listings, ≤ 160 chars, no line breaks. |
 | `categories` | no | 1–3 different values from the list below. Directories group and list games by them. |
-| `screenshots` | no | Up to 6 relative paths to `.png`, `.jpg` or `.webp` files inside the export, no `..`. The first is the cover. 16:9 recommended (1280×720); `kadrum shots` writes three. |
+| `screenshots` | no | Up to 6 relative paths to `.png`, `.jpg`, `.jpeg` or `.webp` files inside the export, no `..`. The first is the cover. 16:9 recommended (1280×720); `kadrum shots` saves up to three distinct frames by default. |
 | `presentation.orientation` | no | `landscape`, `portrait`, `any`. |
 | `presentation.aspectRatio` | no | `"W:H"`. |
 | `presentation.resizable` | no | Whether the game handles arbitrary sizes. |

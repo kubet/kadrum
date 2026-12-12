@@ -1,6 +1,7 @@
-import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANIFEST_FILE, slug, validateManifest } from './manifest.js';
 import { makePwa } from './pwa.js';
 
 export interface NewOptions {
@@ -14,7 +15,6 @@ const TEMPLATE = fileURLToPath(new URL('../template/', import.meta.url));
 const SDK = fileURLToPath(new URL('./kadrum.min.js', import.meta.url));
 
 const GENERIC = new Set(['public', 'static', 'assets', 'dist', 'build', 'out', 'www', 'src', 'app', 'web', 'game', 'client']);
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 64) || 'game';
 const title = (s: string) => s.replace(/[-_.]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()).trim();
 
 /** Id and name for a new game in `dir`: from the options, else from the folder (its parent's for public/ and the like). */
@@ -32,13 +32,16 @@ export async function create(dir: string, options: NewOptions = {}): Promise<{ d
   const existing = await readdir(dir).catch(() => null);
   if (existing?.some((f) => !f.startsWith('.'))) throw new Error(`${dir} is not empty. Pick a new folder.`);
   const { id, name } = gameNames(dir, options);
-  if (!/^[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/.test(id)) throw new Error(`Invalid id "${id}": lowercase letters, digits, "." and "-".`);
+  const { errors } = validateManifest({ kadrum: 1, id, name, entry: 'index.html', version: '0.1.0' });
+  if (errors.length) throw new Error(errors[0]!.message);
   await mkdir(dir, { recursive: true });
-  const fill = (text: string) => text.replaceAll('{{id}}', id).replaceAll('{{name}}', name.replace(/[<>"']/g, ''));
-  for (const f of await readdir(TEMPLATE)) {
-    const from = join(TEMPLATE, f);
-    if (!(await stat(from)).isFile()) continue;
-    await writeFile(join(dir, f), fill(await readFile(from, 'utf8')));
+  for (const file of await readdir(TEMPLATE, { withFileTypes: true })) {
+    if (!file.isFile()) continue;
+    const text = await readFile(join(TEMPLATE, file.name), 'utf8');
+    const title = file.name === MANIFEST_FILE ? JSON.stringify(name).slice(1, -1)
+      : file.name === 'index.html' ? name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+      : name;
+    await writeFile(join(dir, file.name), text.replaceAll('{{id}}', id).replaceAll('{{name}}', () => title));
   }
   await copyFile(SDK, join(dir, 'kadrum.min.js'));
   await makePwa(dir);

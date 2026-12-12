@@ -1,4 +1,3 @@
-// {{name}}: plain canvas game. Runs unchanged top-level, inside any Kadrum host, and installed as an app.
 // Replace the placeholder gameplay (collect dots for 30 s); keep the lifecycle and platform code.
 import { kadrum } from './kadrum.min.js';
 
@@ -77,7 +76,7 @@ function draw() {
     ctx.fillText(`${score}   ${Math.ceil(time)}s`, w / 2, u * 0.08);
   } else {
     ctx.font = `bold ${u * 0.09}px system-ui, sans-serif`;
-    ctx.fillText(state === 'over' ? `Score ${score}` : '{{name}}', w / 2, h / 2 - u * 0.05);
+    ctx.fillText(state === 'over' ? `Score ${score}` : document.title, w / 2, h / 2 - u * 0.05);
     ctx.font = `${u * 0.045}px system-ui, sans-serif`;
     ctx.fillText(`Tap or press Space to ${state === 'over' ? 'play again' : 'start'}`, w / 2, h / 2 + u * 0.05);
     ctx.fillText(`Best ${best}`, w / 2, h / 2 + u * 0.12);
