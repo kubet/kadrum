@@ -448,6 +448,9 @@ describe('store', () => {
     const { body } = await html('c/test.entry');
     const play = body.match(/data-play="([^"]+)"/)![1]!;
     expect((await fetch(play)).status).toBe(200);
+    const standalone = await fetch(`${s.gameUrl}test.entry/?mode=solo`);
+    expect(standalone.url).toBe(`${play}?mode=solo`);
+    expect(standalone.status).toBe(200);
     expect(body).toContain(`href="${s.gameUrl}${creation.releases[0]!.digest.replace(':', '-')}/play%2520here.html"`);
   });
 

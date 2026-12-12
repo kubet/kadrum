@@ -196,6 +196,13 @@ export async function startDirectory(options: DirectoryOptions) {
       if (!latest) return void res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
       if (!rest.length) return void res.writeHead(301, { location: `/${encodeURIComponent(first)}/` }).end();
       const headers = { 'cache-control': 'no-cache', 'x-kadrum-build': latest.digest };
+      // Keep relative assets and manifest scope correct for entries in a subdirectory.
+      const entry = latest.entry ?? c?.entry;
+      if (rest.length === 1 && !rest[0] && entry && entry !== 'index.html') {
+        const search = new URL(req.url!, 'http://x').search;
+        const location = `/${encodeURIComponent(first)}/${entry.split('/').map(encodeURIComponent).join('/')}${search}`;
+        return void res.writeHead(302, { ...headers, location }).end();
+      }
       return sendFile(res, builds, `/${latest.digest.replace(':', '-')}/${rest.join('/')}`, headers);
     }),
   );
