@@ -13,7 +13,7 @@ export interface ShotsOptions {
   count?: number;
   /** Spread automatic captures over this many milliseconds. Default 6000. */
   spanMs?: number;
-  /** Explicit times in ms after play starts. Every frame is kept. */
+  /** Times in ms after play starts, in listing order (cover first). */
   at?: number[];
   /** Comma-separated controls in seconds from gameplay-start, e.g. 0:down:640:360,1:up. */
   input?: string;
@@ -109,7 +109,7 @@ function state(page: Page) {
 
 export async function shots(dir: string, options: ShotsOptions = {}): Promise<ShotsResult> {
   const { count = 3, spanMs = 6000, timeoutMs = 15000, format = 'webp' } = options;
-  const at = options.at?.slice().sort((a, b) => a - b);
+  const at = options.at;
   if (at && options.count !== undefined) throw new Error('Choose --at for specific times or --count for automatic captures, not both.');
   if (at && (!at.length || at.length > MAX_SCREENSHOTS || at.some((t) => !Number.isFinite(t) || t < 0))) {
     throw new Error(`--at takes 1 to ${MAX_SCREENSHOTS} non-negative times in seconds, e.g. --at 5,60,110.`);
@@ -117,6 +117,8 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
   if (!Number.isInteger(count) || count < 1 || count > MAX_SCREENSHOTS) throw new Error(`--count must be an integer from 1 to ${MAX_SCREENSHOTS}.`);
   if (!Number.isFinite(spanMs) || spanMs <= 0) throw new Error('spanMs must be positive.');
   const input = options.input === undefined ? [] : controls(options.input);
+  // Play forward once, but save each capture in its requested listing slot.
+  const schedule = at?.map((ms, slot) => ({ ms, slot })).sort((a, b) => a.ms - b.ms);
   const source = await readManifest(dir);
   if (!source) throw new Error(`No ${MANIFEST_FILE} in ${dir}. Run: kadrum init ${dir}`);
   const entry = source.manifest.entry ?? 'index.html';
@@ -144,8 +146,10 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
     let control = 0;
     const step = spanMs / count;
     let next = step;
-    while (at ? frames.length < at.length : frames.length < count && next <= spanMs * 2) {
-      const target = Math.round(at ? at[frames.length]! : next);
+    let captured = 0;
+    while (schedule ? captured < schedule.length : captured < count && next <= spanMs * 2) {
+      const shot = schedule?.[captured];
+      const target = Math.round(shot?.ms ?? next);
       // Stop regularly on long seeks. Never fast-forward past rAF callbacks or let
       // input, screenshot encoding or duplicate checks consume gameplay time.
       while (!end) {
@@ -182,7 +186,8 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
         }
         previous.push(pixels);
       }
-      frames.push(Buffer.from(frame.data, 'base64'));
+      frames[shot?.slot ?? captured] = Buffer.from(frame.data, 'base64');
+      captured++;
       next += step;
     }
     return started;

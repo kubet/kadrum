@@ -139,7 +139,7 @@ it('does not replace covers with a stopped or restarted round, and keeps earlier
   }
 });
 
-it('plays timed pointer and key input on the capture clock without the SDK', async () => {
+it('plays timed input chronologically but lists the requested cover first without the SDK', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kadrum-input-'));
   try {
     await writeFile(join(dir, 'kadrum.json'), '{}');
@@ -152,12 +152,14 @@ it('plays timed pointer and key input on the capture clock without the SDK', asy
       onkeyup = () => { held = 0; paint(); };
     </script>`);
     const r = await shots(dir, {
-      at: [100, 200, 300], format: 'png',
+      at: [200, 300, 100], format: 'png',
       input: '0:down:10:100,0.05:move:120:100,0.1:keydown:Space,0.15:up,0.25:keyup:Space',
     });
     expect(r.gameplayStart).toBe(false);
+    const listing = JSON.parse(await readFile(join(dir, 'kadrum.json'), 'utf8'));
+    expect(listing.screenshots).toEqual(r.files);
     const colors = await Promise.all(r.files.map(async (file) => Array.from(decodePng(await readFile(join(dir, file))).rgba.slice(0, 3))));
-    expect(colors).toEqual([[120, 255, 0], [0, 255, 0], [0, 0, 0]]);
+    expect(colors).toEqual([[0, 255, 0], [0, 0, 0], [120, 255, 0]]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
