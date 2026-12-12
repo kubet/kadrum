@@ -70,4 +70,4 @@ if ((await k.attached) && k.has('storage')) await k.call('storage', 'get', 'best
 | Directory | Landing page, signed names ([spec](spec/names.md)), uploads re-checked, public game origin |
 | Sessions | Registry with hashed owner tokens; the provider recovers lost leases; no gameplay transport |
 | Verse | `kadrum publish --verse` via the `verse` CLI, bound to the requested app name |
-| Agent eval | New-game eval in place; results in [eval/README.md](eval/README.md) |
+| Agent eval | 6/6 new games accepted with and without Kadrum tools (gpt-6.2-sol): the gate does not separate the arms yet ([results](eval/README.md#results)) |
