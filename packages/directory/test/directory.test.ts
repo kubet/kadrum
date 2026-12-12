@@ -6,16 +6,43 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addCreation, metrics, startDirectory } from '../src/index.js';
 
 const example = fileURLToPath(new URL('../../../examples/canvas-game', import.meta.url));
+
+/** A copy of the example game under another id, so its name is unclaimed. */
+async function gameCopy(id: string): Promise<string> {
+  const { cp, readFile, writeFile } = await import('node:fs/promises');
+  const dir = await mkdtemp(join(tmpdir(), 'kadrum-game-'));
+  await cp(example, dir, { recursive: true });
+  const m = JSON.parse(await readFile(join(dir, 'kadrum.json'), 'utf8'));
+  await writeFile(join(dir, 'kadrum.json'), JSON.stringify({ ...m, id }));
+  return dir;
+}
+
+/** Signs the export with the key in `keyFile` and uploads it; `tamper` edits the record after signing. */
+async function upload(url: string, dir: string, keyFile: string, opts: { seq?: number; tamper?: (r: Record<string, unknown>) => void; headers?: Record<string, string> } = {}) {
+  const { pack, digest, identity } = await import('@kadrum/cli');
+  const m = JSON.parse(await (await import('node:fs/promises')).readFile(join(dir, 'kadrum.json'), 'utf8'));
+  const signed = (await identity(keyFile)).sign({ name: m.id, seq: opts.seq ?? Date.now(), digest: await digest(dir), version: m.version });
+  opts.tamper?.(signed.release as unknown as Record<string, unknown>);
+  return fetch(`${url}api/releases`, {
+    method: 'POST',
+    headers: { 'x-kadrum-release': Buffer.from(JSON.stringify(signed)).toString('base64url'), ...opts.headers },
+    body: await pack(dir),
+  });
+}
+
 let data: string;
+let keys: string;
 let d: Awaited<ReturnType<typeof startDirectory>>;
 
 beforeAll(async () => {
   data = await mkdtemp(join(tmpdir(), 'kadrum-dir-'));
+  keys = await mkdtemp(join(tmpdir(), 'kadrum-keys-'));
   d = await startDirectory({ dataDir: data });
 });
 afterAll(async () => {
   await d.close();
   await rm(data, { recursive: true, force: true });
+  await rm(keys, { recursive: true, force: true });
 });
 
 describe('directory', () => {
@@ -70,15 +97,45 @@ describe('directory', () => {
     expect(ext.overall.stages).toMatchObject({ impression: 1, outbound: 1, launch: null, interactive: null });
   });
 
-  it('accepts a release uploaded as tar.gz and re-checks it', async () => {
-    const { pack } = await import('@kadrum/cli');
-    const r = await fetch(`${d.url}api/releases`, { method: 'POST', headers: { 'content-type': 'application/gzip', 'x-kadrum-creator': 'kadrum' }, body: await pack(example) });
+  it('accepts a signed release uploaded as tar.gz; the key owns the name', async () => {
+    const { verifyRelease } = await import('@kadrum/cli');
+    const game = await gameCopy('test.signed');
+    const r = await upload(d.url, game, join(keys, 'a.pem'));
     expect(r.status).toBe(201);
-    const body = await r.json();
-    expect(body.creation.id).toBe('kadrum.example.dodge');
-    expect(body.creation.releases).toHaveLength(1); // same digest as the build added from disk
-    const bad = await fetch(`${d.url}api/releases`, { method: 'POST', body: 'not a tarball' });
-    expect(bad.status).toBe(400);
+    const { creation } = await r.json();
+    expect(creation).toMatchObject({ id: 'test.signed', owner: expect.stringMatching(/^[\w-]{43}$/) });
+    const address = `@${creation.owner}/test.signed`;
+    // Anyone can fetch the history and verify every record without trusting the directory.
+    const history = await (await fetch(`${d.url}api/names/${address}`)).json();
+    expect(history.address).toBe(address);
+    expect(history.releases.map((x: unknown) => verifyRelease(x).digest)).toEqual([creation.releases[0].digest]);
+    const go = await fetch(`${d.url}${address}`, { redirect: 'manual' });
+    expect([go.status, go.headers.get('location')]).toEqual([302, '/c/test.signed']);
+    expect((await fetch(`${d.url}c/test.signed`)).status).toBe(200);
+    await rm(game, { recursive: true, force: true });
+  });
+
+  it('refuses unsigned, forged, mismatched, replayed and foreign releases', async () => {
+    const { pack } = await import('@kadrum/cli');
+    const game = await gameCopy('test.owned');
+    const owner = join(keys, 'owner.pem');
+    expect((await upload(d.url, game, owner, { seq: 100 })).status).toBe(201);
+    expect((await fetch(`${d.url}api/releases`, { method: 'POST', body: await pack(game) })).status).toBe(401);
+    expect((await upload(d.url, game, owner, { tamper: (r) => (r.version = '9.9.9') })).status).toBe(401);
+    expect((await upload(d.url, game, owner, { tamper: (r) => (r.digest = 'sha256:' + '0'.repeat(64)) })).status).toBe(401);
+    expect((await upload(d.url, game, owner, { seq: 100 })).status).toBe(409);
+    expect((await upload(d.url, game, join(keys, 'intruder.pem'))).status).toBe(403);
+    // Admin-added entries can't be claimed by a key.
+    expect((await upload(d.url, example, join(keys, 'intruder.pem'))).status).toBe(403);
+    // A signature over the right digest, but files that differ from it.
+    const { writeFile } = await import('node:fs/promises');
+    const { identity, digest } = await import('@kadrum/cli');
+    const signed = (await identity(owner)).sign({ name: 'test.owned', seq: Date.now(), digest: await digest(game), version: '0.1.0' });
+    await writeFile(join(game, 'extra.txt'), 'x');
+    const swapped = await fetch(`${d.url}api/releases`, { method: 'POST', headers: { 'x-kadrum-release': Buffer.from(JSON.stringify(signed)).toString('base64url') }, body: await pack(game) });
+    expect([swapped.status, (await swapped.json()).error]).toEqual([400, expect.stringMatching(/does not match the uploaded files/)]);
+    expect((await fetch(`${d.url}api/releases`, { method: 'POST', body: 'not a tarball' })).status).toBe(401);
+    await rm(game, { recursive: true, force: true });
   });
 
   it('exposes session discovery', async () => {
@@ -96,10 +153,9 @@ describe('directory with an admin token', () => {
   it('refuses uploads without the token', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'kadrum-dir-'));
     const locked = await startDirectory({ dataDir: dir, adminToken: 'secret' });
-    const { pack } = await import('@kadrum/cli');
-    const body = await pack(example);
-    expect((await fetch(`${locked.url}api/releases`, { method: 'POST', body })).status).toBe(401);
-    expect((await fetch(`${locked.url}api/releases`, { method: 'POST', body, headers: { authorization: 'Bearer secret' } })).status).toBe(201);
+    const keyFile = join(dir, 'key.pem');
+    expect((await upload(locked.url, example, keyFile)).status).toBe(401);
+    expect((await upload(locked.url, example, keyFile, { headers: { authorization: 'Bearer secret' } })).status).toBe(201);
     await locked.close();
     await rm(dir, { recursive: true, force: true });
   });
@@ -126,12 +182,11 @@ describe('hostile input', () => {
 
   it('rejects an upload that fails kadrum check, and stores nothing', async () => {
     const { mkdir, writeFile, readdir } = await import('node:fs/promises');
-    const { pack } = await import('@kadrum/cli');
     const dir = await mkdtemp(join(tmpdir(), 'kadrum-bad-'));
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'kadrum.json'), JSON.stringify({ kadrum: 1, id: 'test.missing-entry', name: 'Missing', version: '1.0.0', entry: 'missing.html' }));
     const before = await readdir(join(data, 'builds')).catch(() => []);
-    const r = await fetch(`${d.url}api/releases`, { method: 'POST', body: await pack(dir) });
+    const r = await upload(d.url, dir, join(keys, 'a.pem'));
     expect(r.status).toBe(400);
     expect((await r.json()).error).toMatch(/check found/);
     expect(d.store.creations.has('test.missing-entry')).toBe(false);

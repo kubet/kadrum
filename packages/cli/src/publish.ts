@@ -3,6 +3,7 @@ import { access, appendFile, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { check } from './check.js';
+import { address, identity } from './names.js';
 import { pack } from './tar.js';
 
 export interface Release {
@@ -83,21 +84,30 @@ export interface DirectoryOptions {
   /** Base URL of a kadrum-directory server. */
   url: string;
   token?: string;
+  /** Display name shown on the listing. Ownership comes from the key, not from this. */
   creator?: string;
+  /** Publishing key. Default ~/.kadrum/key.pem, created on first publish. */
+  keyFile?: string;
 }
 
 /** Uploads an export to a Kadrum directory. The server re-runs `kadrum check` and stores the build by digest. */
-export async function publishDirectory(dir: string, options: DirectoryOptions): Promise<{ url: string; id: string; digest: string; diagnostics: unknown[] }> {
+export async function publishDirectory(
+  dir: string,
+  options: DirectoryOptions,
+): Promise<{ url: string; address: string; id: string; digest: string; keyCreated: boolean; diagnostics: unknown[] }> {
   const result = await check(dir, ['kadrum']);
   const errors = result.diagnostics.filter((d) => d.severity === 'error');
-  if (errors.length || !result.manifest) throw new Error(`kadrum check failed (${errors.length} error(s)); fix them before publishing. Run: kadrum check ${dir}`);
+  if (errors.length || !result.manifest || !result.digest) throw new Error(`kadrum check failed (${errors.length} error(s)); fix them before publishing. Run: kadrum check ${dir}`);
+  const me = await identity(options.keyFile);
+  const signed = me.sign({ name: result.manifest.id, seq: Date.now(), digest: result.digest, version: result.manifest.version });
   const body = await pack(dir);
   const res = await fetch(new URL('api/releases', options.url.endsWith('/') ? options.url : `${options.url}/`), {
     method: 'POST',
     headers: {
       'content-type': 'application/gzip',
       ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
-      ...(options.creator ? { 'x-kadrum-creator': options.creator } : {}),
+      ...(options.creator ? { 'x-kadrum-creator': encodeURIComponent(options.creator) } : {}),
+      'x-kadrum-release': Buffer.from(JSON.stringify(signed)).toString('base64url'),
     },
     body,
   });
@@ -105,6 +115,8 @@ export async function publishDirectory(dir: string, options: DirectoryOptions): 
   if (!res.ok || !json.creation) throw new Error(`Directory refused the upload (${res.status}): ${json.error ?? 'no reason given'}`);
   return {
     url: new URL(`c/${encodeURIComponent(json.creation.id)}`, res.url.replace(/api\/releases$/, '')).href,
+    address: address(signed.release),
+    keyCreated: me.created,
     id: json.creation.id,
     digest: json.creation.releases.at(-1)!.digest,
     diagnostics: json.diagnostics ?? [],

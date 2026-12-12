@@ -22,3 +22,17 @@ it('catches root-absolute paths that only break under a sub-path', async () => {
   expect(r.diagnostics).toContainEqual(expect.objectContaining({ code: 'runtime.http-status', message: expect.stringContaining('/game.js returned 404') }));
   expect(r.embedded.hello).toBeNull();
 });
+
+it('kadrum new: a fresh game passes kadrum and pwa at runtime, from a clean folder', async () => {
+  const { create, check } = await import('../packages/cli/dist/index.js');
+  const dir = join(await mkdtemp(join(tmpdir(), 'kadrum-new-')), 'star-catch');
+  await create(dir);
+  const fixed = await check(dir, ['kadrum', 'pwa']);
+  expect(fixed.diagnostics.filter((d) => d.severity !== 'info')).toEqual([]);
+  const r = await run({ dir, play: true, pwa: true });
+  expect(r.diagnostics.filter((d) => d.severity !== 'info')).toEqual([]);
+  expect([r.embedded.gameplayStart, r.independent.gameplayStart].every((t) => t !== null)).toBe(true);
+  expect(r.pwa).toMatchObject({ serviceWorker: true, installable: true, offlineFailed: [] });
+  expect(r.pwa!.offlineLoad).not.toBeNull();
+  await rm(dir, { recursive: true, force: true });
+});

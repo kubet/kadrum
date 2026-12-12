@@ -59,8 +59,16 @@ it('lets a game advertise a session through the host capability', async () => {
 });
 
 it('publishes over HTTP with kadrum publish --directory, then plays the uploaded build', async () => {
-  const r = await publishDirectory(here('../examples/canvas-game'), { url: d.url, creator: 'e2e' });
-  expect(r.url).toBe(`${d.url}c/kadrum.example.dodge`);
+  const { mkdtemp, cp, readFile, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const game = await mkdtemp(join(tmpdir(), 'kadrum-e2e-game-'));
+  await cp(here('../examples/canvas-game'), game, { recursive: true });
+  const m = JSON.parse(await readFile(join(game, 'kadrum.json'), 'utf8'));
+  await writeFile(join(game, 'kadrum.json'), JSON.stringify({ ...m, id: 'e2e.published' }));
+  const r = await publishDirectory(game, { url: d.url, creator: 'e2e', keyFile: join(game, '..', `${m.id}-key.pem`) });
+  expect(r.url).toBe(`${d.url}c/e2e.published`);
+  expect(r.address).toMatch(/^@[\w-]{43}\/e2e\.published$/);
   const page = await browser.newPage();
   await page.goto(r.url);
   await page.click('[data-launch]');

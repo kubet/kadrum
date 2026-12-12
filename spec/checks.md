@@ -58,5 +58,30 @@ Measurements: `hello`, `ready`, `gameplay-start` in each host (ms from launch) a
 | `poki` | 5 MB initial, 8 MB total | Guidance (warning) |
 | `crazygames` | 50 MB initial, 250 MB total; 20 MB initial for mobile homepage | Limits (error); eligibility (info) |
 | `gamesnacks` | No external server or network calls | Restriction (error) |
+| `pwa` | Installable and offline from any sub-path; 30 MB precache | Kadrum (error); size guidance (warning) |
+
+## PWA (`--profile pwa`)
+
+`kadrum pwa <export>` produces what these require. Static:
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `pwa.manifest` | error | No `<link rel="manifest">`, absolute href, missing or invalid file |
+| `pwa.name`, `pwa.display` | error | No name; `display` that does not open as an app |
+| `pwa.root-absolute` | error | `start_url` or `scope` absolute: the installed app breaks under a sub-path |
+| `pwa.icons`, `pwa.icon-missing` | error | No 192 and 512 px raster icons, or listed icons missing |
+| `pwa.service-worker` | error | No service worker registration |
+| `pwa.sw-stale` | error | `sw.js` generated for other files: players keep the old build, new files miss offline |
+| `pwa.viewport` | error | No viewport meta |
+| `pwa.maskable`, `pwa.apple-touch-icon` | warning | Android and iOS home-screen icons fall back to poor defaults |
+| `pwa.colors` | info | Splash and title bar fall back to white |
+
+With `--run`, in a fresh browser profile:
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `pwa.sw-inactive` | error | No service worker active within 10 s |
+| `pwa.not-installable` | error | Chromium's own installability errors (`Page.getInstallabilityErrors`) |
+| `pwa.offline` | error | With the network off, the reload fails, or a same-origin request does |
 
 Figures as published by each platform, checked 2026-12-12. A Verse-connected build targeting GameSnacks needs an explicit decision; `--profile gamesnacks` surfaces it before publishing.

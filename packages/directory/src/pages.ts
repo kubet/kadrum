@@ -209,6 +209,7 @@ export function creationPage(c: Creation, m: Metrics, gameOrigin: string, remixe
   const source = c.source && /^https?:\/\//i.test(c.source) ? `<a href="${esc(c.source)}">View source</a>${c.license ? ` (${esc(c.license)})` : ''}` : 'Not published';
   const facts = [
     `<dt>Creator</dt><dd>${esc(c.creator)}</dd>`,
+    c.owner ? `<dt>Address</dt><dd><a href="/api/names/@${esc(c.owner)}/${esc(c.id)}" title="Signed release history"><code>@${esc(c.owner.slice(0, 8))}…/${esc(c.id)}</code></a></dd>` : '',
     `<dt>Controls</dt><dd>${c.input.length ? esc(c.input.join(', ')) : 'Not specified'}</dd>`,
     `<dt>Check</dt><dd>${health(c)}</dd>`,
     `<dt>Source</dt><dd>${source}</dd>`,

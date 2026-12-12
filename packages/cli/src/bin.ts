@@ -191,7 +191,8 @@ async function main(): Promise<number> {
       if (o.directory) {
         const token = o.token ?? process.env.KADRUM_TOKEN;
         const r = await publishDirectory(dir, { url: o.directory, ...(token ? { token } : {}), ...(o.creator ? { creator: o.creator } : {}) });
-        print(o.json ? r : `published ${r.id} (${r.digest})\n${r.url}`);
+        if (r.keyCreated) process.stderr.write('created publishing key ~/.kadrum/key.pem: back it up, it is the only proof you own this name\n');
+        print(o.json ? r : `published ${r.address}\n          ${r.digest}\n          ${r.url}`);
         return 0;
       }
       if (!o.verse) throw new Error('publish needs --directory <url> or --verse <app-name>.');

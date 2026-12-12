@@ -12,12 +12,16 @@ export interface Release {
   version: string;
   at: string;
   check: { ok: boolean; errors: number; warnings: number };
+  /** Signed record from the publisher: anyone can verify it binds the owner's name to this digest. */
+  signed?: { release: import('@kadrum/cli').ReleaseRecord; sig: string };
 }
 
 export interface Creation {
   id: string;
   name: string;
   creator: string;
+  /** Publishing key (base64url Ed25519) that owns `@owner/id`. Absent for entries an admin added. */
+  owner?: string;
   kind: 'url' | 'build';
   url?: string;
   entry?: string;

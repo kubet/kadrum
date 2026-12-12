@@ -11,3 +11,5 @@ export { report, reportMarkdown, type Report } from './report.js';
 export { run, type RunResult } from './run.js';
 export { serve } from './serve.js';
 export { checkPwa, encodePng, makePwa, placeholderIcon, serviceWorker, type PwaResult } from './pwa.js';
+export { address, canonical, identity, verifyRelease, type ReleaseRecord, type SignedRelease } from './names.js';
+export { create, SKILL_DIR, type NewOptions } from './new.js';

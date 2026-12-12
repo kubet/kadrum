@@ -1,6 +1,6 @@
 # Verse profile
 
-Verse stores an app as a folder of files by hash under a signed name, `@<key>/<name>`. Kadrum reuses that for releases and adds game metadata, the host contract and session conventions.
+Verse stores an app as a folder of files by hash under a signed name, `@<key>/<name>`. Kadrum directories implement that naming model themselves ([names.md](names.md)); this page covers publishing to Verse itself.
 
 ## Integration points
 

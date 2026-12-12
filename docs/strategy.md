@@ -1,3 +1,5 @@
+> Focus since 2026-12-12: games made new by agents (`kadrum new`), installable and offline (PWA), published under signed names. Adopting existing projects is no longer a goal; the analysis below is kept as written.
+
 # Strategy
 
 Kadrum first proves one thing: **an agent can take an existing browser-game project, integrate it, and publish a working creation while keeping its engine, build system and hosting options.** Instructions, protocol, Verse integration and directory all serve that.
