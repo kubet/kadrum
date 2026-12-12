@@ -2,7 +2,7 @@
 //   node eval/run.mjs [--only <task>[:<condition>]] [--attempts 1] [--parallel 3] [--dry-run]
 // Conditions: "kadrum" (CLI + skill on PATH), "bare" (requirements and protocol spec as text, no tools).
 // Results: eval/results/<stamp>/<task>--<condition>--<n>/ with the game, transcript, check.json, screenshots.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -36,9 +36,13 @@ const prompts = {
   bare: (t) => `Make this browser game in the current folder, which is empty:\n\n${t.brief}\n\n${GOAL}\nInclude a kadrum.json manifest and speak the Kadrum host protocol (call ready, gameplay-start/stop, complete; honour pause/resume/mute/unmute). Write the protocol client yourself from the spec below. Make the game installable (web manifest with 192 and 512 px PNG icons, service worker that precaches every file). The game should be fun to play for a minute.\n\n${spec}`,
 };
 
+// Resolved with this process's PATH: the agent itself runs with the restricted one.
+const agentBin = execFileSync('/usr/bin/which', [cfg.agent.command[0]]).toString().trim();
+
 function runAgent(cwd, prompt, env, minutes, transcript) {
   return new Promise((resolve) => {
-    const [cmd, ...args] = cfg.agent.command;
+    const [, ...args] = cfg.agent.command;
+    const cmd = agentBin;
     const started = Date.now();
     const child = spawn(cmd, [...args, prompt], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const log = [];
@@ -47,6 +51,7 @@ function runAgent(cwd, prompt, env, minutes, transcript) {
     let killed = false;
     const kill = (sig) => { try { process.kill(-child.pid, sig); } catch {} };
     const deadline = setTimeout(() => { killed = true; kill('SIGTERM'); setTimeout(() => kill('SIGKILL'), 10_000).unref(); }, minutes * 60_000);
+    child.on('error', (e) => log.push(Buffer.from(`spawn failed: ${e.message}\n`)));
     child.on('close', (code) => {
       clearTimeout(deadline);
       kill('SIGKILL'); // stray descendants (dev servers, browsers)
