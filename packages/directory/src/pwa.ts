@@ -26,10 +26,20 @@ self.addEventListener('fetch', event => {
   if (!SHELL.includes(url.pathname) && url.pathname !== '/assets/game.js' && url.pathname !== '/games' &&
       !(request.mode === 'navigate' && /^\/(c\/|category\/|library$|categories$|make$)/.test(url.pathname))) return;
   event.respondWith((async () => {
-    const response = await fetch(request).catch(() => undefined);
+    let response;
+    try {
+      response = await fetch(request);
+    } catch {
+      // A failed navigation request is not proof of disconnection. On a cold
+      // visit there is no cached page, so try a fresh same-origin document GET.
+      if (request.mode === 'navigate' && navigator.onLine && !request.signal.aborted) {
+        response = await fetch(url.href, { mode: 'same-origin', cache: 'reload' }).catch(() => undefined);
+      }
+    }
     if (!response || response.status >= 500) {
       const cached = await caches.match(url.pathname, { cacheName: CACHE }).catch(() => undefined);
-      return cached || response || new Response('This page is not available offline.', { status: 503 });
+      if (cached || response) return cached || response;
+      return navigator.onLine ? Response.error() : new Response('This page is not available offline.', { status: 503 });
     }
     if (response.ok && response.type === 'basic' && !response.redirected) {
       // Even a blocked or full cache must not hide a successful network response.

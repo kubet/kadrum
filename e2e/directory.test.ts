@@ -89,6 +89,24 @@ it('publishes over HTTP with kadrum publish --directory, then plays the uploaded
   await page.frameLocator('iframe').locator('canvas').waitFor();
 });
 
+it('opens an uncached game after the first navigation connection drops', async () => {
+  const page = await browser.newPage();
+  await page.goto(d.url);
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const url = `${d.url}c/kadrum.example.dodge`;
+  // Intercept the worker's first network request, not the page navigation.
+  let dropped = false;
+  await page.context().route(url, (route) => {
+    dropped = true;
+    return route.abort('connectionreset');
+  }, { times: 1 });
+  const response = await page.goto(url);
+  expect(dropped).toBe(true);
+  expect(response?.status()).toBe(200);
+  expect(await page.locator('[data-launch]').innerText()).toBe('Play');
+  await page.close();
+});
+
 it('store: hero Play starts the game, and category pages and the gallery work offline', async () => {
   const game = join(data, 'store');
   await cp(here('../examples/canvas-game'), game, { recursive: true });
