@@ -46,7 +46,7 @@ function layout(title: string, body: string, options: Page = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${pageTitle}</title>
 <meta name="description" content="${description}"><meta property="og:title" content="${pageTitle}"><meta property="og:description" content="${description}">
-<meta property="og:image" content="https://kadrum.dev/preview.png"><meta name="twitter:card" content="summary_large_image">
+<meta property="og:image" content="https://kadrum.dev/preview.jpg"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="${rock}"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preload" href="/assets/spectral.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="apple-touch-icon" href="/icon-192.png"><link rel="stylesheet" href="/assets/style.css"></head>

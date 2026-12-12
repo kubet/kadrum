@@ -416,10 +416,11 @@ describe('store', () => {
     const make = await html('make');
     expect(make.status).toBe(200);
     expect(make.body).toContain('kadrum publish');
-    const preview = await fetch(`${s.url}preview.png`);
-    expect(preview.headers.get('content-type')).toBe('image/png');
+    const preview = await fetch(`${s.url}preview.jpg`);
+    expect(preview.headers.get('content-type')).toBe('image/jpeg');
     const bytes = Buffer.from(await preview.arrayBuffer());
-    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1200, 630]);
+    const sof = bytes.indexOf(Buffer.from([0xff, 0xc0]));
+    expect([bytes.readUInt16BE(sof + 7), bytes.readUInt16BE(sof + 5)]).toEqual([1200, 630]);
     const missing = await html('missing');
     expect([missing.status, missing.type]).toEqual([404, 'text/html; charset=utf-8']);
     expect(missing.body).toContain('Back to Store');
@@ -455,7 +456,7 @@ describe('store', () => {
     const pinned = `${s.gameUrl}${s.store.creations.get('test.rally')!.releases[0]!.digest.replace(':', '-')}/index.html`;
     expect(body).toContain(`<a href="${pinned}" target="_blank" rel="noopener"`);
     expect((await fetch(pinned)).status).toBe(200);
-    expect(body).toContain('<meta property="og:image" content="https://kadrum.dev/preview.png">');
+    expect(body).toContain('<meta property="og:image" content="https://kadrum.dev/preview.jpg">');
   });
 
   it('escapes the entry path in both the player URL and the pinned build link', async () => {

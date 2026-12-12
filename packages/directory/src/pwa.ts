@@ -73,9 +73,10 @@ export async function pwaAssets(css: string) {
     ['/icon.svg', asset('image/svg+xml', favicon)],
     ['/sw.js', asset('text/javascript; charset=utf-8', worker)],
   ]);
-  for (const src of [...icons.map((i) => i.src), '/preview.png']) {
+  for (const src of icons.map((i) => i.src)) {
     assets.set(src, asset('image/png', await readFile(new URL(`./brand${src}`, import.meta.url))));
   }
+  assets.set('/preview.jpg', asset('image/jpeg', await readFile(new URL('./brand/preview.jpg', import.meta.url))));
   await Promise.all(stone.map(async (src) => {
     const body = await readFile(new URL(`./brand/${src.slice('/assets/'.length)}`, import.meta.url));
     assets.set(src, asset('image/webp', body));

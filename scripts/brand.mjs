@@ -25,3 +25,6 @@ function png(name, w, h, drawing) {
 for (const size of [192, 512]) png(`icon-${size}`, size, size, `<svg x="14%" y="14%" width="72%" height="72%">${mark}</svg>`);
 png('preview', 1200, 630, `<svg x="130" y="195" width="240" height="240">${mark}</svg>
   <svg x="420" y="238" width="650" height="154" color="#fff3d8">${lettering}</svg>`);
+// Link previews ship as JPEG: the stone photo is ~1 MB as PNG.
+execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '84', out + 'preview.png', '--out', out + 'preview.jpg']);
+execFileSync('rm', [out + 'preview.png']);

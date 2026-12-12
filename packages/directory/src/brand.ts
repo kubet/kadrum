@@ -31,12 +31,12 @@ const carvings: Record<Category, string> = {
 };
 const symbols = {
   ...carvings,
-  store: 'M2 12 7 6l6-3 6 4 3 6-2 7-6 1 .5-7-2.5-2-2.5 2 .5 7-6-1Z',
-  library: 'M4 5l.5 15M9 3l.4 17M14 5l2-1 5 15-3 1Z',
+  store: 'M3 12l2-6 7-3 7 3 2 6-1 8-6 1 .5-7-2.5-2-2.5 2 .5 7-6-1Z',
+  library: 'M4 4l.4 16M9 3v17M14 5l2-1 5 15-3 1Z',
   categories: 'M3 4l6-1 1 7H3ZM15 3l6 6-8 1Zm-9 11 4 3-3 4-4-3ZM14 14l6-.5.7 7-7-.5Z',
   make: 'M4 20l2-6L17 3l4 4-11 11Z M13 7l4 4M6 14l4 4',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
-  arrow: 'M3 13l17-1m-7-6 7 6-6 6', back: 'M21 11 4 12l6-6m-6 6 7 6',
+  arrow: 'M4 12h16m-6-6 6 6-6 6', back: 'M20 12H4l6-6m-6 6 6 6',
   close: 'M6 6l12 12M6 18 18 6', fullscreen: 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
   open: 'M14 4h6v6m0-6L10 14M9 5H4v15h15v-5', install: 'M12 3v12l5-5m-5 5-5-5M4 16v4h16v-4',
 };
