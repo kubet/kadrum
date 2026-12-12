@@ -1,0 +1,14 @@
+# Directory and games on separate origins: a game must not be able to script the directory.
+kadrum.dev {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:4000
+}
+
+play.kadrum.dev {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:4001
+}
+
+www.kadrum.dev {
+	redir https://kadrum.dev{uri} permanent
+}

@@ -141,7 +141,8 @@ export async function startDirectory(options: DirectoryOptions) {
   const registry = new Registry();
   const sessions = handler(registry, '/api/sessions');
   const clientJs = await readFile(fileURLToPath(new URL('./client.bundle.js', import.meta.url))).catch(() => null);
-  const games = await serve(join(options.dataDir, 'builds'), options.gamePort ?? 0, {}, '/', options.host);
+  // Every game path starts with its build digest, so a response never changes: cache it for a year.
+  const games = await serve(join(options.dataDir, 'builds'), options.gamePort ?? 0, { 'cache-control': 'public, max-age=31536000, immutable' }, '/', options.host);
   const gameOrigin = (options.gameOrigin ?? games.url).replace(/\/$/, '');
   const assets = pwaAssets();
   const artwork = buildArtwork(options.dataDir);
