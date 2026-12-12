@@ -30,6 +30,13 @@ for (const b of bundles) {
   await writeFile('packages/sdk/dist/kadrum.min.d.ts', `// Types for kadrum.min.js (@kadrum/sdk). Keep next to kadrum.min.js.\n${types.trim()}\n`);
 }
 await copyFile('packages/sdk/dist/kadrum.min.js', 'examples/canvas-game/kadrum.min.js');
+// `kadrum new` vendors the SDK; `kadrum skill` ships the agent guide with the CLI.
+await copyFile('packages/sdk/dist/kadrum.min.js', 'packages/cli/dist/kadrum.min.js');
+{
+  const { cp, rm } = await import('node:fs/promises');
+  await rm('packages/cli/dist/skill', { recursive: true, force: true });
+  await cp('skills/kadrum', 'packages/cli/dist/skill', { recursive: true });
+}
 // The runtime checker embeds every build in both hosts.
 await copyFile('conformance/independent-host/host.js', 'packages/cli/dist/independent-host.js');
 if (failed) process.exit(1);

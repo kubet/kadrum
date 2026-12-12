@@ -5,6 +5,8 @@ import { digest, formatBytes } from './files.js';
 import { init } from './init.js';
 import { inspect } from './inspect.js';
 import { PROFILES } from './profiles.js';
+import { makePwa } from './pwa.js';
+import { create, SKILL_DIR } from './new.js';
 import { publishDirectory, publishVerse } from './publish.js';
 import { report, reportMarkdown } from './report.js';
 import { run, type RunResult } from './run.js';
@@ -13,12 +15,16 @@ import { serve } from './serve.js';
 const HELP = `kadrum <command> [dir] [options]
 
   inspect [dir]            Detect engine, build, export folder; suggest a recipe
-  init [dir]               Write kadrum.json        --id --name --entry --force
+  new <dir>                Create a playable, integrated, installable game   --id --name
+  skill [--path]           Print the agent guide (SKILL.md and recipes), or the folder holding it
+  init [dir]               Write kadrum.json into an existing project   --id --name --entry --force
   check <dir>              Static checks on an export
                              --profile ${Object.keys(PROFILES).join('|')} (comma-separated)
                              --run          also launch it in headless Chromium (standalone + embedded)
                              --play         with --run: send generic input, expect gameplay-start
                              --url <url>    run against a deployed build instead of serving <dir>
+  pwa <dir>                Make an export installable and offline: web manifest + icons (if missing),
+                           service worker precaching the export (always regenerated), head tags. Run after each build.
   report <dir>             Release report for all profiles   --run
   digest <dir>             Build digest
   serve <dir>              Serve an export with correct MIME types   --port
@@ -34,6 +40,7 @@ const { values: o, positionals } = parseArgs({
     json: { type: 'boolean' },
     profile: { type: 'string' },
     run: { type: 'boolean' },
+    path: { type: 'boolean' },
     play: { type: 'boolean' },
     url: { type: 'string' },
     timeout: { type: 'string' },
@@ -82,8 +89,9 @@ function summary(diagnostics: Diagnostic[]): string {
 async function main(): Promise<number> {
   if (!command || o.help) return print(HELP), 0;
   const timeoutMs = o.timeout ? Number(o.timeout) : undefined;
+  const profiles = (o.profile ?? 'kadrum').split(',').map((s) => s.trim());
   const runtime = async (entry?: string): Promise<RunResult> =>
-    run({ dir, play: !!o.play, ...(entry ? { entry } : {}), ...(o.url ? { url: o.url } : {}), ...(timeoutMs ? { timeoutMs } : {}) });
+    run({ dir, play: !!o.play, pwa: profiles.includes('pwa'), ...(entry ? { entry } : {}), ...(o.url ? { url: o.url } : {}), ...(timeoutMs ? { timeoutMs } : {}) });
 
   switch (command) {
     case 'inspect': {
@@ -109,7 +117,6 @@ async function main(): Promise<number> {
       return 0;
     }
     case 'check': {
-      const profiles = (o.profile ?? 'kadrum').split(',').map((s) => s.trim());
       const r = await check(dir, profiles);
       const rt = o.run || o.url || o.play ? await runtime(r.manifest?.entry) : null;
       const diagnostics = [...r.diagnostics, ...(rt?.diagnostics ?? []), ...(rt ? networkAtRuntime(rt.external, profiles) : [])];
@@ -122,6 +129,10 @@ async function main(): Promise<number> {
         print(`independent host:  hello ${ms(rt.independent.hello)}, ready ${ms(rt.independent.ready)}`);
         print(`standalone:        load ${ms(rt.standalone.load)}`);
         if (o.play) print(`gameplay-start:    ${ms(rt.embedded.gameplayStart)} (@kadrum/host), ${ms(rt.independent.gameplayStart)} (independent)`);
+        if (rt.pwa) {
+          const installable = rt.pwa.installable === null ? 'unknown' : rt.pwa.installable ? 'yes' : 'no';
+          print(`pwa:               service worker ${rt.pwa.serviceWorker ? 'active' : 'none'}, installable ${installable}, offline load ${ms(rt.pwa.offlineLoad)}`);
+        }
       }
       print('');
       // Group repeats of one code in one file: show two, count the rest. --json keeps everything.
@@ -139,6 +150,34 @@ async function main(): Promise<number> {
       const r = await report(dir, o.run ? await runtime(base.manifest?.entry) : null);
       print(o.json ? r : reportMarkdown(r));
       return r.unresolved.length ? 1 : 0;
+    }
+    case 'new': {
+      if (!positionals[1]) throw new Error('Usage: kadrum new <dir> [--id my-game] [--name "My Game"]');
+      const r = await create(dir, { ...(o.id ? { id: o.id } : {}), ...(o.name ? { name: o.name } : {}) });
+      if (o.json) return print(r), 0;
+      print(`created ${r.name} (${r.id}) in ${r.dir}\n        ${r.files.join(' ')}\n\nnext    kadrum check ${r.dir} --profile kadrum,pwa --run --play\n        kadrum serve ${r.dir}   then open http://127.0.0.1:8080/`);
+      return 0;
+    }
+    case 'skill': {
+      if (o.path) return print(SKILL_DIR), 0;
+      const { readdir, readFile } = await import('node:fs/promises');
+      const { join } = await import('node:path');
+      const parts = [await readFile(join(SKILL_DIR, 'SKILL.md'), 'utf8')];
+      for (const sub of ['recipes', 'engines']) {
+        for (const f of (await readdir(join(SKILL_DIR, sub)).catch(() => [])).sort()) {
+          parts.push(`\n---\n<!-- ${sub}/${f} -->\n${await readFile(join(SKILL_DIR, sub, f), 'utf8')}`);
+        }
+      }
+      print(parts.join(''));
+      return 0;
+    }
+    case 'pwa': {
+      const r = await makePwa(dir);
+      if (o.json) return print(r), 0;
+      print(`wrote   ${r.written.join(', ')}`);
+      if (r.kept.length) print(`kept    ${r.kept.join(', ')}`);
+      print(`precache ${r.precached.files} files, ${formatBytes(r.precached.bytes)}\nnext    kadrum check ${dir} --profile kadrum,pwa --run --play`);
+      return 0;
     }
     case 'digest':
       print(await digest(dir));

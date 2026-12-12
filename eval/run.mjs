@@ -1,156 +1,141 @@
-// Runs the pilot matrix: games × conditions × attempts. One JSON line per run.
-//   node eval/run.mjs [--only <game>[:<condition>]] [--attempts n] [--dry-run]
-//   node eval/run.mjs --agent reference     apply eval/reference/*.patch instead of an agent: tests the harness, costs nothing
-import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+// New-game eval: an agent makes a game from a one-paragraph brief; Kadrum's checker and a play probe judge it.
+//   node eval/run.mjs [--only <task>[:<condition>]] [--attempts 1] [--parallel 3] [--dry-run]
+// Conditions: "kadrum" (CLI + skill on PATH), "bare" (requirements and protocol spec as text, no tools).
+// Results: eval/results/<stamp>/<task>--<condition>--<n>/ with the game, transcript, check.json, screenshots.
+import { spawn } from 'node:child_process';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { probe } from './probe.mjs';
 
-const root = resolve(import.meta.dirname, '..');
-const { values: o } = parseArgs({
-  options: {
-    only: { type: 'string' },
-    'dry-run': { type: 'boolean' },
-    config: { type: 'string', default: 'eval/pilot.json' },
-    agent: { type: 'string' },
-    attempts: { type: 'string' },
-  },
-});
-const cfg = JSON.parse(readFileSync(resolve(root, o.config), 'utf8'));
-const attempts = Number(o.attempts ?? cfg.attempts);
-const references = JSON.parse(readFileSync(join(root, 'eval/reference/references.json'), 'utf8'));
+const root = fileURLToPath(new URL('..', import.meta.url));
 const cli = join(root, 'packages/cli/dist/bin.js');
-const sdk = join(root, 'packages/sdk/dist/kadrum.min.js');
-if (!existsSync(cli) || !existsSync(sdk)) throw new Error('Run `pnpm build` first.');
+const { values: o } = parseArgs({
+  options: { only: { type: 'string' }, attempts: { type: 'string', default: '1' }, parallel: { type: 'string', default: '3' }, 'dry-run': { type: 'boolean' } },
+});
+const cfg = JSON.parse(readFileSync(join(root, 'eval/tasks.json'), 'utf8'));
+const [onlyTask, onlyCond] = (o.only ?? '').split(':');
+const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+const out = join(root, 'eval/results', stamp);
+// Games are made outside the repo so agents can't read Kadrum's sources or earlier results.
+const work = join(process.env.KADRUM_EVAL_DIR ?? join(tmpdir(), 'kadrum-eval'), stamp);
 
-const out = join(root, 'eval/results', `${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`);
-mkdirSync(join(root, 'eval/results'), { recursive: true });
-const [onlyGame, onlyCond] = (o.only ?? '').split(':');
-// Outside this repo, so agents cannot read Kadrum's own files (skills/, CLAUDE.md, package.json) by walking up.
-const scratch = process.env.KADRUM_EVAL_DIR ?? join(tmpdir(), 'kadrum-eval');
-if (resolve(scratch).startsWith(root)) throw new Error('KADRUM_EVAL_DIR must be outside the Kadrum repo.');
+// The kadrum condition gets exactly one tool on PATH; the bare condition gets none. Both get node and system tools.
+const tools = join(work, '.tools');
+mkdirSync(tools, { recursive: true });
+writeFileSync(join(tools, 'kadrum'), `#!/bin/sh\nexec "${process.execPath}" "${cli}" "$@"\n`);
+chmodSync(join(tools, 'kadrum'), 0o755);
+const basePath = [dirname(process.execPath), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].join(':');
 
-const sh = (cmd, cwd) => spawnSync('sh', ['-c', cmd], { cwd, encoding: 'utf8', maxBuffer: 64e6 });
-const hash = (p) => (existsSync(p) ? createHash('sha256').update(readFileSync(p)).digest('hex') : null);
+const spec = ['spec/host-protocol.md', 'spec/manifest.md'].map((f) => readFileSync(join(root, f), 'utf8')).join('\n\n---\n\n');
+const GOAL = `It must run from one static folder (index.html at its root, relative paths, no network): top-level, embedded in a Kadrum host on another origin, and installed as an offline app (PWA) on phones and desktops. Play starts on a tap/click or Space/Enter. Work without asking questions.`;
+const prompts = {
+  kadrum: (t) => `Make this browser game in the current folder, which is empty:\n\n${t.brief}\n\n${GOAL}\nUse the \`kadrum\` CLI: \`kadrum skill\` prints the guide, \`kadrum new .\` starts the game. You are done when \`kadrum check . --profile kadrum,pwa --run --play\` passes and the game is fun to play for a minute.`,
+  bare: (t) => `Make this browser game in the current folder, which is empty:\n\n${t.brief}\n\n${GOAL}\nInclude a kadrum.json manifest and speak the Kadrum host protocol (call ready, gameplay-start/stop, complete; honour pause/resume/mute/unmute). Write the protocol client yourself from the spec below. Make the game installable (web manifest with 192 and 512 px PNG icons, service worker that precaches every file). The game should be fun to play for a minute.\n\n${spec}`,
+};
 
-function checkout(game) {
-  const cache = join(scratch, 'cache', game.id);
-  if (!existsSync(cache)) sh(`git clone --quiet ${game.repo} ${cache}`, root);
-  return cache;
-}
-
-function runAgent(command, cwd, env, minutes) {
-  return new Promise((done) => {
+function runAgent(cwd, prompt, env, minutes, transcript) {
+  return new Promise((resolve) => {
+    const [cmd, ...args] = cfg.agent.command;
     const started = Date.now();
-    const child = spawn(command[0], command.slice(1), { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    child.stdout.on('data', (d) => (stdout += d));
-    child.stderr.on('data', () => {});
-    const timer = setTimeout(() => child.kill('SIGTERM'), minutes * 60_000);
+    const child = spawn(cmd, [...args, prompt], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const log = [];
+    child.stdout.on('data', (d) => log.push(d));
+    child.stderr.on('data', (d) => log.push(d));
+    let killed = false;
+    const kill = (sig) => { try { process.kill(-child.pid, sig); } catch {} };
+    const deadline = setTimeout(() => { killed = true; kill('SIGTERM'); setTimeout(() => kill('SIGKILL'), 10_000).unref(); }, minutes * 60_000);
     child.on('close', (code) => {
-      clearTimeout(timer);
-      done({ code, seconds: (Date.now() - started) / 1000, stdout });
+      clearTimeout(deadline);
+      kill('SIGKILL'); // stray descendants (dev servers, browsers)
+      const text = Buffer.concat(log).toString();
+      writeFileSync(transcript, text);
+      let tokens = 0, cost = 0, turns = 0;
+      for (const line of text.split('\n')) {
+        if (!line.startsWith('{"type":"message_end"')) continue;
+        const m = JSON.parse(line).message;
+        if (m?.role !== 'assistant' || !m.usage) continue;
+        turns++;
+        tokens += m.usage.totalTokens ?? 0;
+        cost += m.usage.cost?.total ?? 0;
+      }
+      resolve({ code, killed, seconds: Math.round((Date.now() - started) / 1000), tokens, cost: Number(cost.toFixed(4)), turns });
     });
-    child.on('error', (e) => done({ code: -1, seconds: 0, stdout: String(e) }));
   });
 }
 
-for (const game of cfg.games) {
-  if (onlyGame && game.id !== onlyGame) continue;
-  for (const [condition, c] of Object.entries(cfg.conditions)) {
+function sh(cmd, args, cwd) {
+  return new Promise((resolve) => {
+    const c = spawn(cmd, args, { cwd });
+    let stdout = '';
+    c.stdout.on('data', (d) => (stdout += d));
+    c.on('close', (code) => resolve({ code, stdout }));
+  });
+}
+
+async function attempt(task, condition, n) {
+  const name = `${task.id}--${condition}--${n}`;
+  const dir = join(work, name);
+  const evidence = join(out, name);
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(evidence, { recursive: true });
+  const env = { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR ?? tmpdir(), LANG: 'en_US.UTF-8', PATH: condition === 'kadrum' ? `${tools}:${basePath}` : basePath };
+  const agent = await runAgent(dir, prompts[condition](task), env, cfg.agent.minutes, join(evidence, 'transcript.jsonl'));
+  const check = await sh(process.execPath, [cli, 'check', dir, '--profile', 'kadrum,pwa', '--run', '--play', '--timeout', '30000', '--json'], root);
+  writeFileSync(join(evidence, 'check.json'), check.stdout);
+  let r = null;
+  try { r = JSON.parse(check.stdout); } catch {}
+  const rt = r?.runtime;
+  const play = await probe(dir, evidence).catch((e) => ({ error: e.message, moved: false }));
+  await sh('cp', ['-R', dir, join(evidence, 'game')], root);
+  const gates = {
+    check: !!r?.ok,
+    readyBothHosts: rt?.embedded?.ready != null && rt?.independent?.ready != null,
+    gameplayBothHosts: rt?.embedded?.gameplayStart != null && rt?.independent?.gameplayStart != null,
+    installable: rt?.pwa?.installable === true,
+    offline: rt?.pwa?.offlineLoad != null,
+    respondsToInput: !!play.moved,
+  };
+  const row = {
+    name, task: task.id, condition, attempt: n, accepted: Object.values(gates).every(Boolean), gates, agent,
+    errors: (r?.diagnostics ?? []).filter((d) => d.severity === 'error').map((d) => d.code),
+    files: r?.files ?? null, bytes: r?.size?.total ?? null,
+  };
+  writeFileSync(join(out, 'results.jsonl'), JSON.stringify(row) + '\n', { flag: 'a' });
+  console.log(`${row.accepted ? 'accepted' : 'rejected'}  ${name}  ${agent.seconds}s  ${agent.tokens} tok  ${Object.entries(gates).filter(([, v]) => !v).map(([k]) => k).join(' ')}`);
+  return row;
+}
+
+const jobs = [];
+for (const task of cfg.tasks) {
+  if (onlyTask && task.id !== onlyTask) continue;
+  for (const condition of cfg.conditions) {
     if (onlyCond && condition !== onlyCond) continue;
-    if (o.agent === 'reference' && !references[game.id]) {
-      console.log(`- ${game.id}: no reference integration, skipped`);
-      break;
-    }
-    for (let attempt = 1; attempt <= attempts; attempt++) {
-      const run = `${game.id}--${condition.replace(/\+/g, '_')}--${attempt}`;
-      if (o['dry-run']) {
-        console.log(run);
-        continue;
-      }
-      const repo = join(scratch, 'work', run);
-      rmSync(repo, { recursive: true, force: true });
-      sh(`git clone --quiet --no-checkout ${checkout(game)} ${repo} && git -C ${repo} checkout --quiet ${game.commit}`, root);
-      const cwd = join(repo, game.dir);
-      const before = Object.fromEntries(cfg.buildFiles.map((f) => [f, hash(join(cwd, f))]));
-
-      // Context every condition gets: the spec and the SDK file.
-      cpSync(join(root, 'spec'), join(cwd, '.kadrum/spec'), { recursive: true });
-      cpSync(sdk, join(cwd, '.kadrum/kadrum.min.js'));
-      if (c.skill) cpSync(join(root, 'skills/kadrum'), join(cwd, cfg.agent.skillDir), { recursive: true });
-      const bin = join(repo, '.kadrum-bin');
-      mkdirSync(bin, { recursive: true });
-      if (c.checker) {
-        writeFileSync(join(bin, 'kadrum'), `#!/bin/sh\nexec node ${JSON.stringify(cli)} "$@"\n`);
-        chmodSync(join(bin, 'kadrum'), 0o755);
-      }
-      sh('git add -A && git -c user.name=eval -c user.email=eval@localhost commit --quiet -m context', repo);
-
-      const prompt = cfg.prompt.replace('{export}', game.export);
-      const command = cfg.agent.command.map((a) => a.replace('{prompt}', prompt));
-      const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
-      console.log(`▶ ${run}`);
-      const agent = o.agent === 'reference' ? applyReference(game.id, repo) : await runAgent(command, cwd, env, cfg.budget.minutes);
-      let cost = null;
-      try {
-        cost = JSON.parse(agent.stdout)[cfg.agent.costField] ?? null;
-      } catch {}
-
-      // Acceptance always uses the checker, whatever the condition.
-      const build = game.build ? sh(game.build, cwd) : { status: 0, stderr: '' };
-      const exportDir = join(cwd, game.export);
-      const check = build.status === 0 ? sh(`node ${JSON.stringify(cli)} check ${JSON.stringify(exportDir)} --play --timeout 30000 --json`, root) : null;
-      let result = null;
-      try {
-        result = check ? JSON.parse(check.stdout) : null;
-      } catch {}
-      const rt = result?.runtime;
-      // Release gate: passes checks, and reaches ready in both @kadrum/host and the independent host.
-      const accepted = !!result?.ok && rt?.embedded?.ready != null && rt?.independent?.ready != null;
-      let buildChanges = cfg.buildFiles.filter((f) => hash(join(cwd, f)) !== before[f]);
-      if (buildChanges.includes('package.json') && onlySdkAdded(cwd)) buildChanges = buildChanges.filter((f) => !LOCKS.has(f));
-      const diffStat = sh('git add -A && git diff --cached --shortstat HEAD', repo).stdout.trim(); // includes new files
-
-      const line = {
-        run, game: game.id, stack: game.stack, condition, attempt,
-        accepted, costUsd: cost, seconds: agent.seconds, agentExit: agent.code,
-        buildOk: build.status === 0, errors: result?.diagnostics?.filter((d) => d.severity === 'error').map((d) => d.code) ?? null,
-        ready: rt?.embedded?.ready ?? null, independentReady: rt?.independent?.ready ?? null, gameplayStart: rt?.embedded?.gameplayStart ?? null,
-        buildChanges, diffStat,
-        interventions: null, regressions: null,
-      };
-      appendFileSync(out, JSON.stringify(line) + '\n');
-      console.log(`  ${accepted ? 'accepted' : 'rejected'}  $${cost ?? '?'}  ${Math.round(agent.seconds)}s  ${buildChanges.join(',')}`);
-    }
+    for (let n = 1; n <= Number(o.attempts); n++) jobs.push([task, condition, n]);
   }
 }
-if (!o['dry-run']) console.log(`results: ${out}\nscore:   node eval/score.mjs ${out}`);
-
-function applyReference(id, repo) {
-  const started = Date.now();
-  const ref = references[id];
-  const patch = sh(`git apply --whitespace=nowarn ${JSON.stringify(join(root, 'eval/reference', `${id}.patch`))}`, repo);
-  for (const [from, to] of ref.copy ?? []) cpSync(join(repo, from), join(repo, to));
-  for (const to of ref.sdk ?? []) cpSync(join(root, 'packages/sdk/dist', to.endsWith('.d.ts') ? 'kadrum.min.d.ts' : 'kadrum.min.js'), join(repo, to));
-  return { code: patch.status, seconds: (Date.now() - started) / 1000, stdout: patch.stderr };
+if (o['dry-run']) {
+  for (const [t, c, n] of jobs) console.log(`${t.id}--${c}--${n}`);
+  process.exit(0);
 }
+mkdirSync(out, { recursive: true });
+console.log(`${jobs.length} run(s), ${o.parallel} at a time\nwork     ${work}\nresults  ${out}`);
+const rows = [];
+const queue = [...jobs];
+await Promise.all(Array.from({ length: Number(o.parallel) }, async () => {
+  while (queue.length) rows.push(await attempt(...queue.shift()));
+}));
 
-// Adding @kadrum/sdk (and the lockfile update it causes) is the one allowed dependency change.
-const LOCKS = new Set(['package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock']);
-function onlySdkAdded(cwd) {
-  try {
-    const a = JSON.parse(sh('git show HEAD:./package.json', cwd).stdout);
-    const b = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
-    for (const k of ['dependencies', 'devDependencies']) {
-      if (!b[k]) continue;
-      delete b[k]['@kadrum/sdk'];
-      if (!a[k] && !Object.keys(b[k]).length) delete b[k];
-    }
-    return JSON.stringify(a) === JSON.stringify(b);
-  } catch {
-    return false;
-  }
+const table = ['| Condition | Runs | Accepted | Median minutes | Median tokens | Most common failure |', '|---|---:|---:|---:|---:|---|'];
+for (const c of cfg.conditions) {
+  const rs = rows.filter((r) => r.condition === c);
+  if (!rs.length) continue;
+  const med = (xs) => xs.sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)];
+  const fails = rs.flatMap((r) => Object.entries(r.gates).filter(([, v]) => !v).map(([k]) => k));
+  const top = Object.entries(fails.reduce((m, f) => ((m[f] = (m[f] ?? 0) + 1), m), {})).sort((a, b) => b[1] - a[1])[0];
+  table.push(`| ${c} | ${rs.length} | ${rs.filter((r) => r.accepted).length} | ${(med(rs.map((r) => r.agent.seconds)) / 60).toFixed(1)} | ${med(rs.map((r) => r.agent.tokens))} | ${top ? `${top[0]} (${top[1]})` : '—'} |`);
 }
+writeFileSync(join(out, 'summary.md'), table.join('\n') + '\n');
+console.log('\n' + table.join('\n'));

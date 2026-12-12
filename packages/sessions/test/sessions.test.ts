@@ -4,47 +4,50 @@ import { describe, expect, it } from 'vitest';
 const room = { game: 'g', build: 'sha256:aa', compat: '1', provider: 'webrtc', join: 'room-1', slots: { used: 1, max: 4 } };
 
 describe('Registry', () => {
-  it('expires leases that are not refreshed', () => {
+  it('expires leases that are not refreshed', async () => {
     let now = 0;
     const r = new Registry({ now: () => now });
-    const lease = r.advertise(room);
+    const lease = await r.advertise(room);
     expect(lease.refreshMs).toBe(15_000);
     now = 30_000;
-    r.refresh(lease.id, lease.token);
+    await r.refresh(lease.id, lease.token);
     now = 70_000;
     expect(r.list({ game: 'g' })).toHaveLength(1);
     now = 75_001;
     expect(r.list({ game: 'g' })).toHaveLength(0);
   });
 
-  it('lists only compatible, non-full sessions', () => {
+  it('lists only compatible, non-full sessions', async () => {
     const r = new Registry();
-    r.advertise(room);
-    r.advertise({ ...room, compat: '2' });
-    const full = r.advertise({ ...room, join: 'room-3' });
-    r.refresh(full.id, full.token, { used: 4, max: 4 });
+    await r.advertise(room);
+    await r.advertise({ ...room, compat: '2' });
+    const full = await r.advertise({ ...room, join: 'room-3' });
+    await r.refresh(full.id, full.token, { used: 4, max: 4 });
     expect(r.list({ game: 'g', compat: '1' }).map((s) => s.join)).toEqual(['room-1']);
   });
 
-  it('requires the lease token to change a session', () => {
+  it('requires the lease token to change a session', async () => {
     const r = new Registry();
-    const lease = r.advertise(room);
-    expect(() => r.withdraw(lease.id, 'wrong')).toThrow(/Token/);
-    r.withdraw(lease.id, lease.token);
+    const lease = await r.advertise(room);
+    await expect(r.withdraw(lease.id, 'wrong')).rejects.toThrow(/Token/);
+    await r.withdraw(lease.id, lease.token);
     expect(r.get(lease.id)).toBeNull();
   });
 
-  it('rejects oversized descriptors', () => {
+  it('rejects oversized descriptors', async () => {
     const r = new Registry();
-    expect(() => r.advertise({ ...room, meta: { pad: 'x'.repeat(MAX_DESCRIPTOR_BYTES) } })).toThrow(/exceeds/);
+    await expect(r.advertise({ ...room, meta: { pad: 'x'.repeat(MAX_DESCRIPTOR_BYTES) } })).rejects.toThrow(/exceeds/);
   });
 
-  it('round-trips through a snapshot', () => {
+  it('round-trips through a snapshot', async () => {
     const a = new Registry();
-    const lease = a.advertise(room);
+    const lease = await a.advertise(room);
+    const snapshot = JSON.stringify(a.snapshot());
+    expect(snapshot).not.toContain(lease.token);
     const b = new Registry();
-    b.restore(JSON.parse(JSON.stringify(a.snapshot())));
+    b.restore(JSON.parse(snapshot));
     expect(b.get(lease.id)?.join).toBe('room-1');
+    await b.refresh(lease.id, lease.token); // the owner keeps control after a restore
   });
 });
 
@@ -62,5 +65,24 @@ describe('handler', () => {
     expect((await req('DELETE', `/${lease.id}`, undefined, lease.token)).status).toBe(204);
     expect((await req('GET', `/${lease.id}`)).status).toBe(404);
     expect((await req('POST', '', { game: 'g' })).status).toBe(400);
+  });
+});
+
+describe('sessionsProvider', () => {
+  it('advertises again when the lease is lost, under the same id for the game', async () => {
+    const { sessionsProvider } = await import('@kadrum/sessions');
+    let registry = new Registry({ refreshMs: 10 });
+    const fetchImpl = ((url: string, init?: RequestInit) => handler(registry, '/s')(new Request(url, init))) as typeof fetch;
+    const p = sessionsProvider('http://x/s', fetchImpl);
+    const { id } = await p.advertise(room);
+    registry = new Registry({ refreshMs: 10 }); // registry restarted: the lease is gone
+    await new Promise((r) => setTimeout(r, 40));
+    const live = registry.list({ game: room.game });
+    expect(live).toHaveLength(1);
+    expect(live[0]).toMatchObject({ join: room.join });
+    await p.slots(id, 2, 4);
+    expect(registry.list({ game: room.game })[0]!.slots).toEqual({ used: 2, max: 4 });
+    await p.withdraw(id);
+    expect(registry.list({ game: room.game })).toHaveLength(0);
   });
 });

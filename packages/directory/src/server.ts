@@ -13,6 +13,13 @@ export interface DirectoryOptions {
   dataDir: string;
   port?: number;
   gamePort?: number;
+  /** Interface to listen on. Default 127.0.0.1; use 0.0.0.0 behind a reverse proxy. */
+  host?: string;
+  /**
+   * Public origin of the games server, e.g. https://play.kadrum.dev. Game URLs in pages use it; without it they
+   * point at the local games port, which only works on this machine. Must differ from the directory's origin.
+   */
+  gameOrigin?: string;
   /** When set, adding creations and uploading releases require `Authorization: Bearer <token>`. */
   adminToken?: string;
   /** Upload limit, compressed and uncompressed. Default 250 MB (CrazyGames' total limit). */
@@ -29,6 +36,10 @@ export async function addCreation(store: Store, input: Record<string, unknown>):
   if (typeof input.dir === 'string') {
     const r = await check(input.dir, ['kadrum']);
     if (!r.manifest) throw Object.assign(new Error('Export has no valid kadrum.json.'), { diagnostics: r.diagnostics });
+    const failed = r.diagnostics.filter((x) => x.severity === 'error');
+    if (failed.length) {
+      throw Object.assign(new Error(`kadrum check found ${failed.length} error(s): ${failed.slice(0, 3).map((x) => x.code).join(', ')}.`), { diagnostics: r.diagnostics });
+    }
     const m = r.manifest;
     const d = r.digest ?? (await digest(input.dir));
     const existing = store.creations.get(m.id);
@@ -114,8 +125,8 @@ export async function startDirectory(options: DirectoryOptions) {
   const registry = new Registry();
   const sessions = handler(registry, '/api/sessions');
   const clientJs = await readFile(fileURLToPath(new URL('./client.bundle.js', import.meta.url))).catch(() => null);
-  const games = await serve(join(options.dataDir, 'builds'), options.gamePort ?? 0);
-  const gameOrigin = games.url.replace(/\/$/, '');
+  const games = await serve(join(options.dataDir, 'builds'), options.gamePort ?? 0, {}, '/', options.host);
+  const gameOrigin = (options.gameOrigin ?? games.url).replace(/\/$/, '');
 
   const healthTimer = setInterval(async () => {
     for (const c of store.creations.values()) if (c.kind === 'url' && c.url) await store.save({ ...c, health: await probe(c.url) });
@@ -140,7 +151,13 @@ export async function startDirectory(options: DirectoryOptions) {
         return send(res, 200, listPage(list), 'text/html; charset=utf-8');
       }
       if (get && path.startsWith('/c/')) {
-        const c = store.creations.get(decodeURIComponent(path.slice(3)));
+        let id: string;
+        try {
+          id = decodeURIComponent(path.slice(3));
+        } catch {
+          return send(res, 400, 'bad request', 'text/plain');
+        }
+        const c = store.creations.get(id);
         if (!c) return send(res, 404, 'not found', 'text/plain');
         const remixes = [...store.creations.values()].filter((x) => x.remixOf === c.id);
         const live = c.multiplayer ? registry.list({ game: c.id, compat: c.multiplayer }) : null;
@@ -189,7 +206,7 @@ export async function startDirectory(options: DirectoryOptions) {
           stage: e.stage,
           t: e.t,
           device: (['desktop', 'mobile', 'tablet'] as const).includes(e.device) ? e.device : 'desktop',
-          source: String(e.source ?? 'direct').slice(0, 100),
+          source: String(e.source ?? 'direct').replace(/[^\w.:-]/g, '').slice(0, 100) || 'direct',
           ...(typeof e.build === 'string' ? { build: e.build.slice(0, 80) } : {}),
         }));
         await store.record(valid);
@@ -201,11 +218,11 @@ export async function startDirectory(options: DirectoryOptions) {
     }
   });
 
-  await new Promise<void>((r) => server.listen(options.port ?? 0, '127.0.0.1', r));
+  await new Promise<void>((r) => server.listen(options.port ?? 0, options.host ?? '127.0.0.1', r));
   const { port } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}/`,
-    gameUrl: games.url,
+    gameUrl: `${gameOrigin}/`,
     store,
     registry,
     async close() {

@@ -1,41 +1,38 @@
 ---
 name: kadrum
-description: Integrate an existing or new browser game with Kadrum without changing its engine, build system or hosting. Use when asked to make a web game Kadrum-compatible, add kadrum.json or @kadrum/sdk, fix a game that fails in a host or portal, or publish a game build to Kadrum or Verse.
+description: Make browser games that run anywhere from one build: top-level, embedded in any Kadrum host, and installed as an offline app (PWA). Use when asked to make, finish, fix or publish a web game, or to make a game installable, offline-capable or Kadrum-compatible.
 ---
 
 # Kadrum
 
-Goal: the game's existing export runs unchanged top-level, inside `@kadrum/host`, and inside any host that follows `spec/host-protocol.md`.
-
-## Rules
-
-- Keep the engine, bundler, scripts and dependencies. Add only: `kadrum.json`, `@kadrum/sdk` (or `kadrum.min.js`), and calls to it.
-- Gameplay must never wait for a host. Use `await k.attached` only around optional features.
-- Treat every optional capability as possibly absent.
-- Verify with the checker, not by reading code.
+One export folder, no server code. The same files run top-level, inside `@kadrum/host`, inside any host that follows the host protocol, and as an installed app with no network.
 
 ## Start
 
 ```sh
-kadrum inspect <project>      # engine, build command, export folder, static folder, recipe
+kadrum new <dir>                                         # playable, integrated, installable template
+kadrum check <dir> --profile kadrum,pwa --run --play     # passes as created
 ```
 
-Then open exactly one recipe:
+Then build the game in `<dir>`: recipes/create.md. Make it good on phones and offline: recipes/pwa.md. Something fails: recipes/diagnose.md. Ship it: recipes/publish.md.
 
-| `recipe` | File | When |
-|---|---|---|
-| `create` | recipes/create.md | No game yet |
-| `adopt` | recipes/adopt.md | Game exists, no manifest or SDK |
-| `diagnose` | recipes/diagnose.md | Something fails or `kadrum check` reports errors |
-| `publish` | recipes/publish.md | Integrated; ship a release |
+A bundler or engine is fine when the game needs one (engines/vite.md, engines/godot.md, engines/unity.md); `kadrum check` and `kadrum pwa` then run on its output folder.
 
-Load an engine note only if `inspect` reports that engine: engines/vite.md, engines/unity.md, engines/godot.md.
+## Rules
+
+- Gameplay never waits for a host. `await k.attached` only around optional features; every optional capability may be absent.
+- Lifecycle: `k.ready()` once input works, `k.gameplayStart()` / `k.gameplayStop()` around active play, `k.complete(data)` at a real end. Honour `pause`, `resume`, `mute`, `unmute`.
+- Play starts on a tap/click or Space/Enter, so players and the checker's `--play` probe can start it.
+- Everything ships inside the export with relative paths: no CDNs, web fonts, analytics or ads.
+- `kadrum pwa <export>` after every build. A stale `sw.js` serves players the previous build.
+- Verify with the checker, not by reading code.
 
 ## Done when
 
 ```sh
-<build command>
-kadrum check <export-dir> --run --play     # PASS: ready in both hosts, gameplay reached
+kadrum check <export> --profile kadrum,pwa --run --play
 ```
 
-If `kadrum` is not on PATH, run `pnpm build` in the Kadrum repo and use `node <kadrum>/packages/cli/dist/bin.js`. If that is unavailable, check by hand: entry HTML exists, all referenced paths are relative and exist with exact case, `kadrum.json` matches spec/manifest.md, and the game loads with no console errors both top-level and in an iframe served from another origin.
+prints PASS, ready and gameplay-start in both hosts, `installable yes`, and an offline load time. Then look at it: `kadrum serve <export>`, open it on a phone-sized viewport, play one round.
+
+If `kadrum` is not on PATH: `node <kadrum-repo>/packages/cli/dist/bin.js` after `pnpm build` there.

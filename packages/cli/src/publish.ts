@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
-import { appendFile, mkdir } from 'node:fs/promises';
+import { access, appendFile, mkdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { check } from './check.js';
 import { pack } from './tar.js';
 
@@ -20,6 +22,8 @@ export interface VerseOptions {
   registry?: string;
   /** Path to the verse binary. Default: `verse` on PATH. */
   bin?: string;
+  /** Home directory holding .verse/id. Default: the user's. */
+  home?: string;
 }
 
 /**
@@ -32,10 +36,20 @@ export async function publishVerse(dir: string, options: VerseOptions): Promise<
   if (errors.length || !result.manifest || !result.digest) {
     throw new Error(`kadrum check failed (${errors.length} error(s)); fix them before publishing. Run: kadrum check ${dir}`);
   }
+  if (!/^[A-Za-z0-9._-]+$/.test(options.name)) throw new Error(`Invalid Verse app name "${options.name}".`);
+  const keyFile = join(options.home ?? homedir(), '.verse', 'id', `${options.name}.txt`);
+  if (!(await access(keyFile).then(() => true, () => false))) {
+    throw new Error(`No Verse key for "${options.name}" (${keyFile}). Run once: verse init app ${options.name}`);
+  }
   const args = ['deploy', dir, ...(options.registry ? ['--registry', options.registry] : [])];
   const out = await exec(options.bin ?? 'verse', args);
-  const address = out.match(/@[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+/)?.[0];
-  if (!address) throw new Error(`verse deploy finished but printed no @<key>/<name> address:\n${out}`);
+  // The address must be the requested app's, not whatever address the output mentions first.
+  const addresses = [...out.matchAll(/@[A-Za-z0-9_-]+\/([A-Za-z0-9._-]+)/g)];
+  const address = addresses.find((a) => a[1] === options.name)?.[0];
+  if (!address) {
+    const seen = addresses.map((a) => a[0]).join(', ') || 'none';
+    throw new Error(`verse deploy did not report an address for "${options.name}" (saw: ${seen}):\n${out}`);
+  }
   const m = result.manifest;
   const release: Release = {
     target: 'verse',

@@ -91,3 +91,53 @@ describe('with @kadrum/host', () => {
     expect(load).toHaveBeenCalledOnce();
   });
 });
+
+describe('robustness', () => {
+  const framed = () => {
+    let deliver: (m: unknown) => void = () => {};
+    const sent: Record<string, unknown>[] = [];
+    const transport = { send: (m: unknown) => sent.push(m as Record<string, unknown>), listen: (f: (m: unknown) => void) => ((deliver = f), () => {}) };
+    return { transport: transport as unknown as GameTransport, sent, deliver: (m: unknown) => deliver(m) };
+  };
+  const welcome = (session: unknown, extra: Record<string, unknown> = {}) => ({
+    kadrum: 1, type: 'welcome', session, host: { name: 'h', version: '1' }, granted: ['storage'], controls: [], ...extra,
+  });
+
+  it('ignores a welcome in another protocol version, or malformed, without throwing', async () => {
+    vi.useFakeTimers();
+    const t = framed();
+    const k = kadrum({ transport: t.transport, attachTimeoutMs: 50 });
+    const session = t.sent[0]!.session;
+    expect(() => t.deliver({ ...welcome(session), kadrum: 99 })).not.toThrow();
+    expect(() => t.deliver({ kadrum: 1, type: 'welcome', session })).not.toThrow();
+    expect(() => t.deliver({ kadrum: 1, type: 'welcome', session, host: null, granted: 'x', controls: [] })).not.toThrow();
+    vi.advanceTimersByTime(50);
+    expect(await k.attached).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('ignores results and welcomes addressed to an earlier game document', async () => {
+    const t = framed();
+    const k = kadrum({ transport: t.transport });
+    const session = t.sent[0]!.session as string;
+    t.deliver(welcome('someone-else'));
+    expect(k.host).toBeNull();
+    t.deliver(welcome(session));
+    expect(k.host?.name).toBe('h');
+    const value = k.call('storage', 'get', 'best');
+    await tick();
+    const call = t.sent.at(-1)!;
+    expect(call).toMatchObject({ type: 'call', session, id: 1 });
+    t.deliver({ kadrum: 1, type: 'result', session: 'old-document', id: 1, ok: true, value: 'stale' });
+    t.deliver({ kadrum: 1, type: 'result', session, id: 1, ok: true, value: 'fresh' });
+    expect(await value).toBe('fresh');
+  });
+
+  it('uses a different session per instance', () => {
+    const a = framed();
+    const b = framed();
+    kadrum({ transport: a.transport });
+    kadrum({ transport: b.transport });
+    expect(a.sent[0]!.session).not.toBe(b.sent[0]!.session);
+  });
+});

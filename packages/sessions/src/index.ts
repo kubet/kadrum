@@ -72,9 +72,15 @@ export interface RegistryOptions {
   expiryMs?: number;
 }
 
-interface Entry {
+/** Stored per session. Only a hash of the owner token: snapshots can be persisted in public state. */
+export interface Entry {
   session: Session;
-  token: string;
+  tokenHash: string;
+}
+
+async function hash(token: string): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
+  return Array.from(d, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /**
@@ -93,32 +99,33 @@ export class Registry {
     this.expiryMs = options.expiryMs ?? EXPIRY_MS;
   }
 
-  advertise(descriptor: unknown): Lease {
+  async advertise(descriptor: unknown): Promise<Lease> {
     const d = validateDescriptor(descriptor);
     const id = randomId(9);
     const token = randomId(18);
+    const tokenHash = await hash(token);
     const expiresAt = this.now() + this.expiryMs;
-    this.entries.set(id, { session: { ...d, id, expiresAt }, token });
+    this.entries.set(id, { session: { ...d, id, expiresAt }, tokenHash });
     return { id, token, expiresAt, refreshMs: this.refreshMs };
   }
 
-  refresh(id: string, token: string, slots?: { used: number; max: number }): { expiresAt: number } {
-    const e = this.owned(id, token);
+  async refresh(id: string, token: string, slots?: { used: number; max: number }): Promise<{ expiresAt: number }> {
+    const e = await this.owned(id, token);
     e.session.expiresAt = this.now() + this.expiryMs;
     if (slots) e.session.slots = validateDescriptor({ ...e.session, slots }).slots!;
     return { expiresAt: e.session.expiresAt };
   }
 
-  update(id: string, token: string, descriptor: unknown): { expiresAt: number } {
-    const e = this.owned(id, token);
+  async update(id: string, token: string, descriptor: unknown): Promise<{ expiresAt: number }> {
+    const e = await this.owned(id, token);
     const d = validateDescriptor(descriptor);
     if (d.game !== e.session.game) throw new SessionError('invalid', '"game" cannot change; advertise a new session.');
     e.session = { ...d, id, expiresAt: this.now() + this.expiryMs };
     return { expiresAt: e.session.expiresAt };
   }
 
-  withdraw(id: string, token: string): void {
-    this.owned(id, token);
+  async withdraw(id: string, token: string): Promise<void> {
+    await this.owned(id, token);
     this.entries.delete(id);
   }
 
@@ -152,7 +159,7 @@ export class Registry {
     return removed;
   }
 
-  /** JSON-serializable state for persistence (e.g. a Verse object's public state, capped at 4 MiB). */
+  /** JSON-serializable state for persistence (e.g. a Verse object's public state, capped at 4 MiB). No secrets. */
   snapshot(): Entry[] {
     this.sweep();
     return [...this.entries.values()];
@@ -162,11 +169,11 @@ export class Registry {
     this.entries = new Map(entries.map((e) => [e.session.id, e]));
   }
 
-  private owned(id: string, token: string): Entry {
+  private async owned(id: string, token: string): Promise<Entry> {
     this.sweep();
     const e = this.entries.get(id);
     if (!e) throw new SessionError('not_found', `Session ${id} not found or expired.`);
-    if (e.token !== token) throw new SessionError('forbidden', 'Token does not match.');
+    if (e.tokenHash !== (await hash(token))) throw new SessionError('forbidden', 'Token does not match.');
     return e;
   }
 }
@@ -192,7 +199,7 @@ export function handler(registry: Registry, base = '/sessions') {
     const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
     const body = async () => (request.headers.get('content-length') === '0' ? {} : request.json().catch(() => ({})));
     try {
-      if (!id && request.method === 'POST') return json(201, registry.advertise(await body()));
+      if (!id && request.method === 'POST') return json(201, await registry.advertise(await body()));
       if (!id && request.method === 'GET') {
         const game = url.searchParams.get('game');
         if (!game) return json(400, { error: 'invalid', message: '"game" query parameter is required.' });
@@ -209,11 +216,11 @@ export function handler(registry: Registry, base = '/sessions') {
       }
       if (id && action === 'refresh' && request.method === 'POST') {
         const b = (await body()) as { slots?: { used: number; max: number } };
-        return json(200, registry.refresh(id, token, b.slots));
+        return json(200, await registry.refresh(id, token, b.slots));
       }
-      if (id && !action && request.method === 'PUT') return json(200, registry.update(id, token, await body()));
+      if (id && !action && request.method === 'PUT') return json(200, await registry.update(id, token, await body()));
       if (id && !action && request.method === 'DELETE') {
-        registry.withdraw(id, token);
+        await registry.withdraw(id, token);
         return json(204, undefined);
       }
       return json(405, { error: 'method_not_allowed' });
@@ -227,39 +234,66 @@ export function handler(registry: Registry, base = '/sessions') {
 /**
  * Host-side `sessions` capability provider backed by a registry URL.
  * Keeps the lease alive while the page is open; the game only advertises, lists and withdraws.
+ * If the lease is lost (expired during a network outage, registry restarted), the provider advertises the same
+ * descriptor again. The id the game got stays valid: it maps to whichever lease is current.
  */
 export function sessionsProvider(baseUrl: string, fetchImpl: typeof fetch = fetch) {
-  const timers = new Map<string, { token: string; timer: ReturnType<typeof setInterval> }>();
+  interface Held {
+    descriptor: Record<string, unknown>;
+    lease: Lease;
+    timer: ReturnType<typeof setInterval>;
+  }
+  const held = new Map<string, Held>();
   const call = async (path: string, init: RequestInit = {}) => {
     const r = await fetchImpl(baseUrl.replace(/\/$/, '') + path, { ...init, headers: { 'content-type': 'application/json', ...init.headers } });
     if (r.status === 204) return undefined;
     const body = await r.json();
-    if (!r.ok) throw new Error(`${body.error}: ${body.message ?? ''}`.trim());
+    if (!r.ok) throw Object.assign(new Error(`${body.error}: ${body.message ?? ''}`.trim()), { status: r.status });
     return body;
+  };
+  const refresh = async (h: Held, slots?: { used: number; max: number }) => {
+    try {
+      return await call(`/${h.lease.id}/refresh`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${h.lease.token}` },
+        body: JSON.stringify(slots ? { slots } : {}),
+      });
+    } catch (e) {
+      if ((e as { status?: number }).status !== 404) throw e;
+      h.lease = (await call('', { method: 'POST', body: JSON.stringify(h.descriptor) })) as Lease;
+      return { expiresAt: h.lease.expiresAt };
+    }
+  };
+  const find = (id: unknown) => {
+    const h = held.get(String(id));
+    if (!h) throw new Error('not_found: not advertised from this page');
+    return h;
   };
   return {
     async advertise(descriptor: unknown) {
       const lease = (await call('', { method: 'POST', body: JSON.stringify(descriptor) })) as Lease;
-      const timer = setInterval(() => {
-        call(`/${lease.id}/refresh`, { method: 'POST', headers: { authorization: `Bearer ${lease.token}` }, body: '{}' }).catch(() => {});
-      }, lease.refreshMs);
-      timers.set(lease.id, { token: lease.token, timer });
+      const h: Held = { descriptor: { ...(descriptor as Record<string, unknown>) }, lease, timer: undefined as never };
+      h.timer = setInterval(() => void refresh(h).catch(() => {}), lease.refreshMs);
+      held.set(lease.id, h);
       return { id: lease.id, expiresAt: lease.expiresAt };
     },
     async slots(id: unknown, used: unknown, max: unknown) {
-      const t = timers.get(String(id));
-      if (!t) throw new Error('not_found: not advertised from this page');
-      return call(`/${id}/refresh`, { method: 'POST', headers: { authorization: `Bearer ${t.token}` }, body: JSON.stringify({ slots: { used, max } }) });
+      const h = find(id);
+      const slots = { used: Number(used), max: Number(max) };
+      h.descriptor.slots = slots;
+      return refresh(h, slots);
     },
     list: (game: unknown, compat?: unknown) =>
       call(`?game=${encodeURIComponent(String(game))}${compat ? `&compat=${encodeURIComponent(String(compat))}` : ''}`),
-    get: (id: unknown) => call(`/${encodeURIComponent(String(id))}`),
+    get: (id: unknown) => call(`/${encodeURIComponent(String(held.get(String(id))?.lease.id ?? id))}`),
     async withdraw(id: unknown) {
-      const t = timers.get(String(id));
-      if (!t) return;
-      clearInterval(t.timer);
-      timers.delete(String(id));
-      await call(`/${id}`, { method: 'DELETE', headers: { authorization: `Bearer ${t.token}` } });
+      const h = held.get(String(id));
+      if (!h) return;
+      clearInterval(h.timer);
+      held.delete(String(id));
+      await call(`/${h.lease.id}`, { method: 'DELETE', headers: { authorization: `Bearer ${h.lease.token}` } }).catch((e) => {
+        if ((e as { status?: number }).status !== 404) throw e;
+      });
     },
   };
 }

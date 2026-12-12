@@ -1,0 +1,12 @@
+{
+  "description": "After the handshake, messages in another protocol version are ignored.",
+  "host": { "providers": { "storage": { "get": { "returns": 1 } } } },
+  "steps": [
+    { "game": { "kadrum": 1, "type": "hello", "sdk": "t", "required": [], "optional": ["storage"] } },
+    { "host": { "kadrum": 1, "type": "welcome", "granted": ["storage"] } },
+    { "game": { "kadrum": 99, "type": "call", "id": 1, "capability": "storage", "method": "get", "args": [] } },
+    { "none": true },
+    { "game": { "kadrum": 1, "type": "call", "id": 2, "capability": "storage", "method": "get", "args": [] } },
+    { "host": { "kadrum": 1, "type": "result", "id": 2, "ok": true, "value": 1 } }
+  ]
+}

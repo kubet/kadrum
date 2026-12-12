@@ -1,0 +1,21 @@
+{
+  "agent": {
+    "command": ["omp", "-p", "--no-session", "--mode", "json", "--model", "gpt-6.2-sol", "--thinking", "medium"],
+    "minutes": 30
+  },
+  "conditions": ["kadrum", "bare"],
+  "tasks": [
+    {
+      "id": "runner",
+      "brief": "A one-button endless runner. The runner jumps on tap, click or Space; obstacles come faster over time; the score is distance; the best score is kept between visits."
+    },
+    {
+      "id": "breakout",
+      "brief": "A brick breaker. The paddle follows the pointer or the arrow keys; five levels with different brick layouts; a power-up that widens the paddle; the game is complete after level five."
+    },
+    {
+      "id": "hockey",
+      "brief": "Two-player air hockey on one device. Each player drags the mallet on their half of the table (multi-touch), or uses WASD and the arrow keys; first to 7 goals wins."
+    }
+  ]
+}

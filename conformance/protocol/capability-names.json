@@ -1,0 +1,10 @@
+{
+  "description": "Capability names are plain strings: inherited object keys are never granted, non-strings are ignored.",
+  "host": { "providers": {} },
+  "steps": [
+    { "game": { "kadrum": 1, "type": "hello", "sdk": "t", "required": ["constructor", "toString", "__proto__", 7], "optional": ["hasOwnProperty"] } },
+    { "host": { "kadrum": 1, "type": "welcome", "granted": [] } },
+    { "game": { "kadrum": 1, "type": "call", "id": 1, "capability": "constructor", "method": "name", "args": [] } },
+    { "host": { "kadrum": 1, "type": "result", "id": 1, "ok": false, "error": { "code": "capability_unavailable" } } }
+  ]
+}

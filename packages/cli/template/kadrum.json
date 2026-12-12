@@ -1,0 +1,11 @@
+{
+  "$schema": "https://raw.githubusercontent.com/kubet/kadrum/main/spec/manifest.schema.json",
+  "kadrum": 1,
+  "id": "{{id}}",
+  "name": "{{name}}",
+  "version": "0.1.0",
+  "entry": "index.html",
+  "presentation": { "orientation": "any", "resizable": true },
+  "input": ["keyboard", "mouse", "touch"],
+  "capabilities": { "optional": ["storage"] }
+}

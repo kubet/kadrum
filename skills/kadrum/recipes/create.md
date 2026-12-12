@@ -1,8 +1,10 @@
-# Create a new game
+# Create a game
 
-1. Pick the smallest stack that fits: plain HTML + canvas + ES modules needs no build. `examples/canvas-game` is a complete reference (about 150 lines).
-2. Write `kadrum.json` (spec/manifest.md) next to `index.html`. Declare `input` truthfully.
-3. Copy `kadrum.min.js` from `@kadrum/sdk/min` beside `index.html` and import it. Call `ready()` when input works, `gameplayStart()`/`gameplayStop()` around play, handle `pause`/`resume`/`mute`/`unmute`.
-4. Persist with `storage` when granted, `localStorage` otherwise (see example `loadBest`).
-5. Use relative paths only. Keep everything inside the export folder.
-6. `kadrum check <dir> --run --profile kadrum,poki` until PASS.
+1. `kadrum new <dir> --name "<Title>"`. Keep its structure: `index.html` (surface CSS), `game.js` (game, then platform code), `kadrum.min.js`, `kadrum.json`, `icon.svg`.
+2. Replace the placeholder gameplay in `game.js`. Keep the platform section: sizing, frame loop with clamped `dt`, input, audio unlock, storage, host controls, `k.ready()`.
+3. Design for both input kinds from the start: pointer/touch (big targets, no hover, no right-click) and keyboard. Declare them in `kadrum.json` `input`.
+4. Draw an `icon.svg` that reads at 48 px: one shape, high contrast, no text. Delete the `icon-*.png` and `apple-touch-icon.png` files, then `kadrum pwa <dir>` renders new ones from it.
+5. Save progress locally first (`localStorage`), and to host `storage` when granted.
+6. Loop: change → `kadrum pwa <dir>` → `kadrum check <dir> --profile kadrum,pwa --run --play` → play it in `kadrum serve <dir>` at 390×844 and 1280×720.
+
+Larger games: a Vite or engine project is fine. Set relative asset paths (engines/vite.md), run `kadrum pwa` on the build output after each build, and keep `kadrum.json` and `kadrum.min.js` in the output (Vite: put them in `public/`).

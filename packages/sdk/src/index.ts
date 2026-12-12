@@ -1,6 +1,7 @@
 import {
   PROTOCOL,
   isMessage,
+  isStringArray,
   type Capability,
   type Control,
   type GameMessage,
@@ -92,6 +93,9 @@ export function kadrum(options: Options = {}): Kadrum {
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   let host: Host | null = null;
   let nextId = 1;
+  // Distinguishes this instance from earlier documents in the same frame: a reloaded game restarts call ids at 1,
+  // so results and welcomes are matched on session as well as id.
+  const session = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
   let settle: (h: Host | null) => void = () => {};
   let unlisten = () => {};
 
@@ -119,7 +123,7 @@ export function kadrum(options: Options = {}): Kadrum {
       const id = nextId++;
       return new Promise<T>((resolve, reject) => {
         pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-        send({ type: 'call', id, capability, method, args });
+        send({ type: 'call', session, id, capability, method, args });
       });
     },
     ready: () => send({ type: 'ready' }),
@@ -154,8 +158,17 @@ export function kadrum(options: Options = {}): Kadrum {
     unlisten = transport.listen((message) => {
       if (!isMessage(message)) return;
       const m = message as HostMessage;
+      if ('session' in m && m.session !== undefined && m.session !== session) return;
+      if (m.type === 'reject') {
+        clearTimeout(timer);
+        settle(null);
+        return;
+      }
+      if (m.kadrum !== PROTOCOL) return;
       if (m.type === 'welcome') {
-        host = { name: m.host.name, version: m.host.version, granted: m.granted, controls: m.controls };
+        const h = m.host as Partial<Host> | undefined;
+        if (!isStringArray(m.granted) || !isStringArray(m.controls) || typeof h !== 'object' || h === null) return;
+        host = { name: String(h.name ?? 'unknown'), version: String(h.version ?? ''), granted: m.granted, controls: m.controls as Control[] };
         clearTimeout(timer);
         settle(host);
         const absent = api.missing();
@@ -166,20 +179,17 @@ export function kadrum(options: Options = {}): Kadrum {
           });
         }
         emit('attach', host);
-      } else if (m.type === 'reject') {
-        clearTimeout(timer);
-        settle(null);
       } else if (m.type === 'result') {
         const call = pending.get(m.id);
         if (!call) return;
         pending.delete(m.id);
-        if (m.ok) call.resolve(m.value);
-        else call.reject(new KadrumError(m.error.code, m.error.message));
+        if (m.ok === true) call.resolve(m.value);
+        else call.reject(new KadrumError(String(m.error?.code ?? 'provider_error'), String(m.error?.message ?? '')));
       } else if (m.type === 'control' && host?.controls.includes(m.action)) {
         emit(m.action);
       }
     });
-    send({ type: 'hello', sdk: SDK, ...(options.id ? { id: options.id } : {}), required, optional });
+    send({ type: 'hello', sdk: SDK, session, ...(options.id ? { id: options.id } : {}), required, optional });
   }
 
   return api;

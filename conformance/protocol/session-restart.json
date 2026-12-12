@@ -1,0 +1,17 @@
+{
+  "description": "A new hello ends the session: a pending result from the previous game document is dropped, the new one gets its own.",
+  "host": { "providers": { "storage": { "slow": { "returns": "old", "delay": 20 }, "get": { "returns": "new" } } } },
+  "steps": [
+    { "game": { "kadrum": 1, "type": "hello", "sdk": "t", "session": "a", "required": ["storage"], "optional": [] } },
+    { "host": { "kadrum": 1, "type": "welcome", "session": "a", "granted": ["storage"] } },
+    { "game": { "kadrum": 1, "type": "call", "session": "a", "id": 1, "capability": "storage", "method": "slow", "args": [] } },
+    { "game": { "kadrum": 1, "type": "hello", "sdk": "t", "session": "b", "required": ["storage"], "optional": [] } },
+    { "host": { "kadrum": 1, "type": "welcome", "session": "b", "granted": ["storage"] } },
+    { "game": { "kadrum": 1, "type": "call", "session": "b", "id": 1, "capability": "storage", "method": "get", "args": [] } },
+    { "host": { "kadrum": 1, "type": "result", "session": "b", "id": 1, "ok": true, "value": "new" } },
+    { "wait": 40 },
+    { "none": true },
+    { "game": { "kadrum": 1, "type": "call", "session": "a", "id": 2, "capability": "storage", "method": "get", "args": [] } },
+    { "none": true }
+  ]
+}

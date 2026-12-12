@@ -39,9 +39,15 @@ function funnel(events: Event[], stages: Stage[]): Funnel {
   return { stages: out, n: visits.size };
 }
 
-function groupBy<K extends string>(events: Event[], key: (e: Event) => K) {
-  const groups: Record<string, Event[]> = {};
-  for (const e of events) (groups[key(e)] ??= []).push(e);
+/** Map, not an object: group keys come from clients ("constructor", "__proto__" are valid sources). */
+function groupBy(events: Event[], key: (e: Event) => string) {
+  const groups = new Map<string, Event[]>();
+  for (const e of events) {
+    const k = key(e);
+    const list = groups.get(k);
+    if (list) list.push(e);
+    else groups.set(k, [e]);
+  }
   return groups;
 }
 
@@ -51,7 +57,7 @@ export function metrics(c: Creation, all: Event[]): Metrics {
   const events = all.filter((e) => e.c === c.id);
   const stages = observable(c);
   const by = (k: (e: Event) => string) =>
-    Object.fromEntries(Object.entries(groupBy(events, k)).map(([g, es]) => [g, funnel(es, stages)]));
+    Object.fromEntries([...groupBy(events, k)].map(([g, es]) => [g, funnel(es, stages)]));
 
   const launch = new Map<string, number>();
   const durations: number[] = [];

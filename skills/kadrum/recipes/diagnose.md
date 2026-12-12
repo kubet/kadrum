@@ -17,5 +17,9 @@ Run `kadrum check <export> --run --json`. Each diagnostic has `code`, `file`, `l
 | `runtime.not-ready` | `ready()` never called, or called before the SDK loads | Call it when the first screen accepts input |
 | `runtime.game-error capability_missing` | `required` lists something the host lacks | Move it to `optional` and degrade, or pick a host that provides it |
 | `network.forbidden` | External call under `gamesnacks` | Bundle the resource, or don't target that profile |
+| `runtime.no-gameplay` | Play doesn't start on tap/Space/Enter, or `gameplayStart()` never called | Start on those inputs; call `gameplayStart()` when play begins |
+| `runtime.host-divergence` | Works in one host only: relies on something outside the protocol | Compare the two hosts' messages (`--json`) |
+| `pwa.sw-stale`, `pwa.offline` | Files changed after `kadrum pwa`, or a request outside the export | `kadrum pwa <export>` after every build; bundle the file |
+| `pwa.manifest`, `pwa.icons`, `pwa.not-installable` | Missing or absolute manifest/icon paths | `kadrum pwa <export>`; keep paths relative |
 
 Re-run after each fix. Never silence a check by editing the export folder directly: the next build overwrites it.

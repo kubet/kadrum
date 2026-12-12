@@ -151,3 +151,36 @@ describe('tar', () => {
     await rm(out, { recursive: true, force: true });
   });
 });
+
+describe('publish --verse', () => {
+  const fakeVerse = async (dir: string, output: string) => {
+    const { writeFile, chmod } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const bin = join(dir, 'verse');
+    await writeFile(bin, `#!/bin/sh\necho '${output}'\n`);
+    await chmod(bin, 0o755);
+    return bin;
+  };
+
+  it('binds the release to the requested app name and refuses other addresses', async () => {
+    const { publishVerse } = await import('@kadrum/cli');
+    const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const home = await mkdtemp(join(tmpdir(), 'kadrum-verse-'));
+    const cwd = process.cwd();
+    process.chdir(home);
+    try {
+      await expect(publishVerse(example, { name: 'dodge', home, bin: await fakeVerse(home, 'deployed @k1/dodge') })).rejects.toThrow(/verse init app dodge/);
+      await mkdir(join(home, '.verse', 'id'), { recursive: true });
+      await writeFile(join(home, '.verse', 'id', 'dodge.txt'), 'key');
+      const other = await fakeVerse(home, 'using @k1/other-app, deployed @k1/other-app');
+      await expect(publishVerse(example, { name: 'dodge', home, bin: other })).rejects.toThrow(/did not report an address for "dodge"/);
+      const ok = await fakeVerse(home, 'registry @k0/registry; deployed @k1/dodge');
+      expect(await publishVerse(example, { name: 'dodge', home, bin: ok })).toMatchObject({ address: '@k1/dodge', id: 'kadrum.example.dodge' });
+    } finally {
+      process.chdir(cwd);
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+});

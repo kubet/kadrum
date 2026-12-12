@@ -15,16 +15,18 @@ Every message has `kadrum` (protocol version) and `type`.
 
 | type | Fields | Meaning |
 |---|---|---|
-| `hello` | `sdk`, `id?`, `required[]`, `optional[]` | First message. Starts or restarts the session. |
+| `hello` | `sdk`, `session?`, `id?`, `required[]`, `optional[]` | First message. Starts or restarts the session. `session` is a random string per game document. |
 | `ready` | | The game accepts input. |
 | `gameplay-start` | | Active play began (not menus or loading). |
 | `gameplay-stop` | | Active play paused or ended. |
 | `complete` | `data?` | A declared completion (level, run, story). |
 | `event` | `name`, `data?` | Game-declared event. |
 | `error` | `error: {code, message, capabilities?}` | Reportable failure. `capability_missing` lists required capabilities not granted. |
-| `call` | `id`, `capability`, `method`, `args[]` | Capability request. `id` is unique per session. |
+| `call` | `session?`, `id`, `capability`, `method`, `args[]` | Capability request. `id` is unique per session. |
 
 ## Host → game
+
+When the `hello` carried a `session`, every host message carries the same `session`.
 
 | type | Fields | Meaning |
 |---|---|---|
@@ -39,24 +41,27 @@ Every message has `kadrum` (protocol version) and `type`.
 - Ignore every message before a valid `hello`.
 - `granted` = (`required` ∪ `optional`) ∩ provided, without duplicates.
 - Send only controls announced in `welcome`.
-- Answer every `call` with exactly one `result`.
+- Answer every `call` of the current session with exactly one `result`. A new `hello` ends the previous session: results of its pending calls are dropped, never sent.
+- After the handshake, ignore messages with another `kadrum` version, or another `session` than the current one.
+- Treat capability names as plain strings: `constructor` or `toString` is granted only if a provider is configured under that exact name.
 - Accept messages only from the game's frame and origin; post only to that origin.
 - Serve games from a different origin than the host page when the frame has `allow-scripts allow-same-origin`.
 
 ## Game obligations
 
-- Send `hello` before anything else.
+- Send `hello` before anything else, with a fresh `session` per document.
+- Ignore host messages with another `session`, and (except `reject`) another `kadrum` version. Ignore a malformed `welcome`.
 - Post to the parent only; accept messages only from the parent window.
 - Handle every optional capability being absent.
 
 ## Example
 
 ```
-game  {kadrum:1, type:"hello", sdk:"@kadrum/sdk 0.1.0", id:"kadrum.example.dodge", required:[], optional:["storage"]}
-host  {kadrum:1, type:"welcome", host:{name:"@kadrum/host", version:"0.1.0"}, granted:["storage"], controls:["pause","resume","mute","unmute"]}
+game  {kadrum:1, type:"hello", sdk:"@kadrum/sdk 0.1.0", session:"k3x9", id:"kadrum.example.dodge", required:[], optional:["storage"]}
+host  {kadrum:1, type:"welcome", session:"k3x9", host:{name:"@kadrum/host", version:"0.1.0"}, granted:["storage"], controls:["pause","resume","mute","unmute"]}
 game  {kadrum:1, type:"ready"}
-game  {kadrum:1, type:"call", id:1, capability:"storage", method:"get", args:["best"]}
-host  {kadrum:1, type:"result", id:1, ok:true, value:"12"}
+game  {kadrum:1, type:"call", session:"k3x9", id:1, capability:"storage", method:"get", args:["best"]}
+host  {kadrum:1, type:"result", session:"k3x9", id:1, ok:true, value:"12"}
 game  {kadrum:1, type:"gameplay-start"}
 host  {kadrum:1, type:"control", action:"pause"}
 ```

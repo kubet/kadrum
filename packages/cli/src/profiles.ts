@@ -12,6 +12,8 @@ export interface Profile {
   initial?: Budget[];
   total?: Budget[];
   network?: 'allowed' | 'forbidden';
+  /** Installable and offline: web manifest, icons, service worker; with --run, offline start and installability. */
+  pwa?: boolean;
   source?: string;
 }
 
@@ -45,6 +47,13 @@ export const PROFILES: Record<string, Profile> = {
     ],
     total: [{ bytes: 250e6, severity: 'error', label: 'CrazyGames limit: 250 MB total' }],
     source: 'https://docs.crazygames.com/',
+  },
+  pwa: {
+    name: 'pwa',
+    description: 'Installable app that starts offline, from any sub-path.',
+    requireManifest: false,
+    pwa: true,
+    total: [{ bytes: 30e6, severity: 'warning', label: 'Kadrum guidance: 30 MB precached for offline play (the whole export)' }],
   },
   gamesnacks: {
     name: 'gamesnacks',

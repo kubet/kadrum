@@ -20,8 +20,9 @@ describe('manifests', () => {
   }
 });
 
-type Step = { game?: unknown; host?: Record<string, unknown>; control?: string; none?: boolean };
-type Spec = { description: string; host: { providers: Record<string, Record<string, { returns?: unknown; throws?: string }>>; controls?: string[] }; steps: Step[] };
+type Step = { game?: unknown; host?: Record<string, unknown>; control?: string; none?: boolean; wait?: number };
+type Method = { returns?: unknown; throws?: string; delay?: number };
+type Spec = { description: string; host: { providers: Record<string, Record<string, Method>>; controls?: string[] }; steps: Step[] };
 
 const hosts = { '@kadrum/host': referenceHost, 'independent-host': independentHost } as const;
 const transcripts = readdirSync(new URL('protocol/', dir)).filter((f) => f.endsWith('.json'));
@@ -39,7 +40,7 @@ for (const [name, connect] of Object.entries(hosts)) {
                 m,
                 () => {
                   if (d.throws) throw new Error(d.throws);
-                  return d.returns;
+                  return d.delay ? new Promise((r) => setTimeout(() => r(d.returns), d.delay)) : d.returns;
                 },
               ]),
             ),
@@ -55,6 +56,8 @@ for (const [name, connect] of Object.entries(hosts)) {
           if (step.game) {
             deliver(step.game);
             await tick();
+          } else if (step.wait) {
+            await new Promise((r) => setTimeout(r, step.wait));
           } else if (step.control) {
             session.control(step.control as never);
             await tick();

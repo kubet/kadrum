@@ -3,6 +3,7 @@ import { join, posix } from 'node:path';
 import { digest, formatBytes, listFiles, type ExportFile } from './files.js';
 import { MANIFEST_FILE, validateManifest, type Manifest } from './manifest.js';
 import { PROFILES, type Profile } from './profiles.js';
+import { checkPwa } from './pwa.js';
 import { classify, extractRefs, hasImportMap, isBareSpecifier, isPackageName, type Ref, type RefKind } from './refs.js';
 
 export type Severity = 'error' | 'warning' | 'info';
@@ -282,6 +283,8 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
   }
 
   result.digest = await digest(dir, files);
+  if (profiles.some((p) => p.pwa) && byPath.has(entry)) diagnostics.push(...(await checkPwa(dir, files, entry)));
+
   result.ok = !diagnostics.some((d) => d.severity === 'error');
   return result;
 }

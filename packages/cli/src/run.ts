@@ -15,6 +15,8 @@ export interface RunOptions {
   timeoutMs?: number;
   /** After ready, send generic input (click, Space, Enter, arrows) and wait for gameplay-start. */
   play?: boolean;
+  /** Check installability and an offline start (profile "pwa"). */
+  pwa?: boolean;
 }
 
 export interface Startup {
@@ -30,6 +32,8 @@ export interface RunResult {
   /** Inside the independent host (conformance/independent-host), written from the spec alone. */
   independent: Startup;
   standalone: { load: number | null };
+  /** Profile "pwa": service worker active, Chromium's installability verdict, offline reload. */
+  pwa?: { serviceWorker: boolean; installable: boolean | null; offlineLoad: number | null; offlineFailed: string[] };
   /** Every URL on another origin than the game's that the build requested, in any run. */
   external: string[];
   diagnostics: Diagnostic[];
@@ -256,6 +260,7 @@ export async function run(options: RunOptions): Promise<RunResult> {
     result.standalone.load = loaded ? Date.now() - t0 : null;
     if (!loaded) add({ code: 'runtime.standalone-timeout', severity: 'error', message: `Standalone load did not finish within ${timeout} ms.` });
     await solo.waitForTimeout(1000);
+    if (options.pwa) result.pwa = await pwaRuntime(browser, gameUrl, origin, timeout, add);
     result.external = [...external].sort();
   } finally {
     await browser.close();
@@ -263,4 +268,52 @@ export async function run(options: RunOptions): Promise<RunResult> {
     await local?.close();
   }
   return result;
+}
+
+async function pwaRuntime(browser: Browser, gameUrl: string, origin: string, timeout: number, add: (d: Diagnostic) => void) {
+  const out = { serviceWorker: false, installable: null as boolean | null, offlineLoad: null as number | null, offlineFailed: [] as string[] };
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const fix = 'Run `kadrum pwa <export-dir>` after each build.';
+  try {
+    if (!(await page.goto(gameUrl, { waitUntil: 'load', timeout }).then(() => true, () => false))) return out;
+    const wait = Math.min(timeout, 10_000);
+    out.serviceWorker = (await page.evaluate(
+      `Promise.race([navigator.serviceWorker ? navigator.serviceWorker.ready.then(() => true) : false, new Promise((r) => setTimeout(() => r(false), ${wait}))])`,
+    )) as boolean;
+    if (!out.serviceWorker) add({ code: 'pwa.sw-inactive', severity: 'error', profile: 'pwa', message: `No service worker became active within ${wait / 1000} s.`, fix });
+
+    const cdp = await context.newCDPSession(page);
+    const { installabilityErrors } = (await cdp.send('Page.getInstallabilityErrors').catch(() => ({ installabilityErrors: null }))) as {
+      installabilityErrors: { errorId: string; errorArguments: { name: string; value: string }[] }[] | null;
+    };
+    if (installabilityErrors) {
+      // Automation contexts are off-the-record; that verdict is about the checker, not the game.
+      const real = installabilityErrors.filter((e) => e.errorId !== 'in-incognito');
+      out.installable = real.length === 0;
+      for (const e of real) {
+        const args = e.errorArguments.map((a) => `${a.name}=${a.value}`).join(', ');
+        add({ code: 'pwa.not-installable', severity: 'error', profile: 'pwa', message: `Chromium: ${e.errorId}${args ? ` (${args})` : ''}.`, fix });
+      }
+    }
+
+    if (out.serviceWorker) {
+      await page.reload({ waitUntil: 'load', timeout }).catch(() => {});
+      await context.setOffline(true);
+      page.on('requestfailed', (r) => {
+        if (r.url().startsWith(origin)) out.offlineFailed.push(r.url());
+      });
+      const t0 = Date.now();
+      const ok = await page.reload({ waitUntil: 'load', timeout }).then(() => true, () => false);
+      out.offlineLoad = ok ? Date.now() - t0 : null;
+      await page.waitForTimeout(1000); // late requests (lazy assets) count too
+      if (!ok) add({ code: 'pwa.offline', severity: 'error', profile: 'pwa', message: 'The game does not load offline.', fix });
+      for (const url of out.offlineFailed) {
+        add({ code: 'pwa.offline', severity: 'error', profile: 'pwa', message: `Offline, ${url} failed: it is not precached.`, fix });
+      }
+    }
+  } finally {
+    await context.close();
+  }
+  return out;
 }

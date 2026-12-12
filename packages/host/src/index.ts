@@ -61,6 +61,9 @@ export function connect(transport: HostTransport, options: HostOptions = {}): Se
   const loaded = new Map<Capability, Promise<Provider>>();
   const controls = options.controls ?? ALL_CONTROLS;
   let game: GameInfo | null = null;
+  // Bumped on every hello: results of calls from an earlier game document are dropped, never delivered to the new one.
+  let generation = 0;
+  let session: string | undefined;
 
   const record = (stage: Stage, data?: unknown) => {
     const entry: TimelineEntry = data === undefined ? { stage, t: now() - start } : { stage, t: now() - start, data };
@@ -68,7 +71,9 @@ export function connect(transport: HostTransport, options: HostOptions = {}): Se
     options.onTimeline?.(entry);
   };
   const send = (message: Record<string, unknown>) => transport.send({ kadrum: PROTOCOL, ...message } as HostMessage);
-  const fail = (id: number, error: ErrorInfo) => send({ type: 'result', id, ok: false, error });
+  const reply = (gen: number, message: Record<string, unknown>) => {
+    if (gen === generation) send(session === undefined ? message : { ...message, session });
+  };
 
   const provider = (capability: Capability): Promise<Provider> => {
     let p = loaded.get(capability);
@@ -81,19 +86,22 @@ export function connect(transport: HostTransport, options: HostOptions = {}): Se
   };
 
   const handleCall = async (m: Extract<GameMessage, { type: 'call' }>) => {
-    if (!game?.granted.includes(m.capability)) {
-      return fail(m.id, { code: 'capability_unavailable', message: `Capability "${m.capability}" was not granted.` });
+    const gen = generation;
+    const fail = (error: ErrorInfo) => reply(gen, { type: 'result', id: m.id, ok: false, error });
+    if (typeof m.id !== 'number') return;
+    if (typeof m.capability !== 'string' || !game?.granted.includes(m.capability)) {
+      return fail({ code: 'capability_unavailable', message: `Capability "${String(m.capability)}" was not granted.` });
     }
     try {
       const p = await provider(m.capability);
-      const fn = Object.hasOwn(p, m.method) ? p[m.method] : undefined;
+      const fn = typeof m.method === 'string' && Object.hasOwn(p, m.method) ? p[m.method] : undefined;
       if (typeof fn !== 'function') {
-        return fail(m.id, { code: 'method_unknown', message: `"${m.capability}" has no method "${m.method}".` });
+        return fail({ code: 'method_unknown', message: `"${m.capability}" has no method "${String(m.method)}".` });
       }
       const value = await fn(...(Array.isArray(m.args) ? m.args : []));
-      send(value === undefined ? { type: 'result', id: m.id, ok: true } : { type: 'result', id: m.id, ok: true, value });
+      reply(gen, value === undefined ? { type: 'result', id: m.id, ok: true } : { type: 'result', id: m.id, ok: true, value });
     } catch (e) {
-      fail(m.id, { code: 'provider_error', message: e instanceof Error ? e.message : String(e) });
+      fail({ code: 'provider_error', message: e instanceof Error ? e.message : String(e) });
     }
   };
 
@@ -107,14 +115,17 @@ export function connect(transport: HostTransport, options: HostOptions = {}): Se
     if (m.type === 'hello') {
       if (!SUPPORTED.includes(m.kadrum)) {
         record('rejected', { protocol: m.kadrum });
-        return send({ type: 'reject', reason: 'protocol_unsupported', supported: SUPPORTED });
+        return send({ type: 'reject', reason: 'protocol_unsupported', supported: SUPPORTED, ...(typeof m.session === 'string' ? { session: m.session } : {}) });
       }
-      const required = Array.isArray(m.required) ? m.required : [];
-      const optional = Array.isArray(m.optional) ? m.optional : [];
+      const strings = (v: unknown) => (Array.isArray(v) ? v.filter((c): c is string => typeof c === 'string') : []);
+      const required = strings(m.required);
+      const optional = strings(m.optional);
       const granted = [...new Set([...required, ...optional])].filter((c) => Object.hasOwn(providers, c));
-      game = { sdk: String(m.sdk), required, optional, granted, ...(m.id ? { id: m.id } : {}) };
+      generation++;
+      session = typeof m.session === 'string' ? m.session : undefined;
+      game = { sdk: String(m.sdk), required, optional, granted, ...(typeof m.id === 'string' ? { id: m.id } : {}) };
       record('hello', game);
-      return send({
+      return reply(generation, {
         type: 'welcome',
         host: { name: options.name ?? '@kadrum/host', version: options.version ?? '0.1.0' },
         granted,
@@ -122,8 +133,9 @@ export function connect(transport: HostTransport, options: HostOptions = {}): Se
       });
     }
 
-    // Everything else requires a completed handshake.
-    if (!game) return;
+    // Everything else requires a completed handshake, in the negotiated version, from the current game document.
+    if (!game || m.kadrum !== PROTOCOL) return;
+    if (session !== undefined && 'session' in m && m.session !== undefined && m.session !== session) return;
     switch (m.type) {
       case 'call':
         void handleCall(m);
@@ -135,7 +147,7 @@ export function connect(transport: HostTransport, options: HostOptions = {}): Se
       case 'complete':
         return record('complete', m.data);
       case 'event':
-        return record('event', { name: m.name, data: m.data });
+        return record('event', { name: String(m.name), data: m.data });
       case 'error':
         return record('error', m.error);
     }
@@ -147,7 +159,7 @@ export function connect(transport: HostTransport, options: HostOptions = {}): Se
     },
     timeline,
     control(action) {
-      if (game && controls.includes(action)) send({ type: 'control', action });
+      if (game && controls.includes(action)) reply(generation, { type: 'control', action });
     },
     destroy: unlisten,
   };

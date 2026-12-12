@@ -104,3 +104,51 @@ describe('directory with an admin token', () => {
     await rm(dir, { recursive: true, force: true });
   });
 });
+
+describe('hostile input', () => {
+  it('keeps serving a creation after events with prototype-named groups', async () => {
+    const ev = (source: string) => ({ c: 'kadrum.example.dodge', v: `v-${source}`, stage: 'launch', t: 1, source, build: source });
+    const r = await fetch(`${d.url}api/events`, { method: 'POST', body: JSON.stringify(['constructor', '__proto__', 'toString'].map(ev)) });
+    expect(r.status).toBe(202);
+    expect((await fetch(`${d.url}c/kadrum.example.dodge`)).status).toBe(200);
+    const m = await (await fetch(`${d.url}api/creations/kadrum.example.dodge/metrics`)).json();
+    expect(m.source.constructor.n).toBe(1);
+  });
+
+  it('answers malformed URLs with 400 and stays up', async () => {
+    expect((await fetch(`${d.gameUrl}%`)).status).toBe(400);
+    expect((await fetch(`${d.gameUrl}%E0%A4%A/index.html`)).status).toBe(400);
+    expect((await fetch(`${d.url}c/%E0%A4%A`)).status).toBe(400);
+    expect((await fetch(`${d.url}%`)).status).toBe(404);
+    expect((await fetch(d.url)).status).toBe(200);
+    expect((await fetch(`${d.gameUrl}nope`)).status).toBe(404);
+  });
+
+  it('rejects an upload that fails kadrum check, and stores nothing', async () => {
+    const { mkdir, writeFile, readdir } = await import('node:fs/promises');
+    const { pack } = await import('@kadrum/cli');
+    const dir = await mkdtemp(join(tmpdir(), 'kadrum-bad-'));
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'kadrum.json'), JSON.stringify({ kadrum: 1, id: 'test.missing-entry', name: 'Missing', version: '1.0.0', entry: 'missing.html' }));
+    const before = await readdir(join(data, 'builds')).catch(() => []);
+    const r = await fetch(`${d.url}api/releases`, { method: 'POST', body: await pack(dir) });
+    expect(r.status).toBe(400);
+    expect((await r.json()).error).toMatch(/check found/);
+    expect(d.store.creations.has('test.missing-entry')).toBe(false);
+    expect(await readdir(join(data, 'builds')).catch(() => [])).toEqual(before);
+    await rm(dir, { recursive: true, force: true });
+  });
+});
+
+describe('public game origin', () => {
+  it('puts the configured origin in game URLs', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'kadrum-dir-'));
+    const pub = await startDirectory({ dataDir: dir, gameOrigin: 'https://play.example.com' });
+    await addCreation(pub.store, { dir: example });
+    const page = await (await fetch(`${pub.url}c/kadrum.example.dodge`)).text();
+    expect(page).toContain('data-play="https://play.example.com/sha256-');
+    expect(pub.gameUrl).toBe('https://play.example.com/');
+    await pub.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+});

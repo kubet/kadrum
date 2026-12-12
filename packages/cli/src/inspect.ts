@@ -19,7 +19,7 @@ export interface Inspection {
   staticDir: string | null;
   manifest: string | null;
   sdk: boolean;
-  recipe: 'create' | 'adopt' | 'diagnose' | 'publish';
+  recipe: 'create' | 'diagnose' | 'publish';
 }
 
 const ENGINE_DEPS: Record<string, string> = {
@@ -99,7 +99,7 @@ export async function inspect(dir: string): Promise<Inspection> {
   const manifest = files.find((f) => posix.basename(f) === MANIFEST_FILE) ?? null;
   const sdk = !!deps['@kadrum/sdk'] || (await grepAny(dir, files, '@kadrum/sdk'));
 
-  const recipe = !pkg && !engines.length && !exports.length ? 'create' : !manifest || !sdk ? 'adopt' : 'publish';
+  const recipe = !manifest || !sdk ? 'create' : 'publish';
   return { dir, packageManager, buildCommand, bundler, engines, exports: exports.sort(), staticDir, manifest, sdk, recipe };
 }
 
