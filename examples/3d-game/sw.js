@@ -1,9 +1,9 @@
-// kadrum pwa b051ea8471f9184e: generated, do not edit. Regenerate after every build: `kadrum pwa <export-dir>`.
+// kadrum pwa 54d375d5a0772aeb: generated, do not edit. Regenerate after every build: `kadrum pwa <export-dir>`.
 // Precaches the whole export, serves it cache-first, and drops caches of older builds of this game (same scope only:
 // several games can share an origin).
 const SCOPE = self.registration.scope;
 const PREFIX = 'kadrum:' + SCOPE + ':';
-const CACHE = PREFIX + 'b051ea8471f9184e';
+const CACHE = PREFIX + '54d375d5a0772aeb';
 const FILES = ["README.md","apple-touch-icon.png","audio.js","game.js","gl.js","icon-192.png","icon-512.png","icon-maskable-512.png","icon.svg","index.html","kadrum.json","kadrum.min.js","manifest.webmanifest","world.js"];
 
 self.addEventListener('install', (e) => {

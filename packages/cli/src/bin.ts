@@ -189,7 +189,7 @@ async function main(): Promise<number> {
       print('updated kadrum.json "screenshots"');
       if (!r.gameplayStart) print('note    generic input did not reach gameplay-start: look at the screenshots before publishing.');
       else if (r.files.length < 3) print('note    the game looked the same for 12 s under generic input; add your own 16:9 shots to "screenshots" for more.');
-      print(`next    kadrum pwa ${dir}   (if the game is installable: sw.js must list the new files)\n        kadrum check ${dir} --profile kadrum,pwa --run --play`);
+      print(`next    kadrum pwa ${dir}   (installable games: kadrum.json changed, so sw.js is stale)\n        kadrum check ${dir} --profile kadrum,pwa --run --play`);
       return 0;
     }
     case 'digest':

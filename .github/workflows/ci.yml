@@ -17,3 +17,4 @@ jobs:
       - run: npx playwright-core install --with-deps chromium
       - run: pnpm verify
       - run: node packages/cli/dist/bin.js check examples/canvas-game --run --profile kadrum,poki,crazygames,gamesnacks
+      - run: node packages/cli/dist/bin.js check examples/3d-game --run --play --profile kadrum,pwa

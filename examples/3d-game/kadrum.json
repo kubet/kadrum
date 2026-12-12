@@ -3,6 +3,8 @@
   "kadrum": 1,
   "id": "kadrum.example.glide",
   "name": "Glide",
+  "description": "Fly a paper glider down an endless canyon, through rings and between rock pillars.",
+  "categories": ["action", "arcade"],
   "version": "0.1.0",
   "entry": "index.html",
   "presentation": { "orientation": "any", "aspectRatio": "16:9", "resizable": true },
