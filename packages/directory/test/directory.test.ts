@@ -77,6 +77,13 @@ it('keeps failed writes out of listings and preserves simultaneous saves across 
 });
 
 describe('directory', () => {
+  it('reports occupied directory and game ports to the caller', async () => {
+    const port = Number(new URL(d.url).port);
+    const gamePort = Number(new URL(d.gameUrl).port);
+    await expect(startDirectory({ dataDir: data, port })).rejects.toMatchObject({ code: 'EADDRINUSE' });
+    await expect(startDirectory({ dataDir: data, gamePort })).rejects.toMatchObject({ code: 'EADDRINUSE' });
+  });
+
   it('adds an exported build once per digest', async () => {
     const { creation } = await addCreation(d.store, { dir: example, creator: 'kadrum' });
     expect(creation).toMatchObject({ id: 'kadrum.example.dodge', kind: 'build', sdk: true, input: ['keyboard', 'touch'] });
@@ -94,6 +101,23 @@ describe('directory', () => {
     const page = await (await fetch(`${d.url}c/kadrum.example.dodge`)).text();
     expect(page).toContain('data-launch');
     expect(page).toContain(d.gameUrl.replace(/\/$/, ''));
+  });
+
+  it('reuses the stylesheet across pages and replaces stale cached copies', async () => {
+    const stylesheet = async (path: string) => {
+      const html = await (await fetch(`${d.url}${path}`)).text();
+      return new URL(html.match(/<link rel="stylesheet" href="([^"]+)"/)![1]!, d.url);
+    };
+    const url = await stylesheet('');
+    expect((await stylesheet('c/kadrum.example.dodge')).href).toBe(url.href);
+    const first = await fetch(url, { headers: { 'if-none-match': '"previous"' } });
+    expect(first.status).toBe(200);
+    expect(first.headers.get('content-type')).toMatch(/^text\/css/);
+    const tag = first.headers.get('etag')!;
+    const next = await fetch(url, { headers: { 'if-none-match': tag } });
+    expect(next.status).toBe(304);
+    const list = await fetch(url, { headers: { 'if-none-match': `"stale", ${tag.replace(/^W\//, '')}` } });
+    expect(list.status).toBe(304);
   });
 
   it('serves stored builds from the separate game origin', async () => {
@@ -280,6 +304,7 @@ describe('hostile input', () => {
     expect((await fetch(`${d.gameUrl}%E0%A4%A/index.html`)).status).toBe(400);
     expect((await fetch(`${d.url}c/%E0%A4%A`)).status).toBe(400);
     expect((await fetch(`${d.url}%`)).status).toBe(404);
+    expect(await rawStatus(d.url, '//[')).toBe(400);
     expect((await fetch(d.url)).status).toBe(200);
     expect((await fetch(`${d.gameUrl}nope`)).status).toBe(404);
   });
@@ -416,13 +441,35 @@ describe('store', () => {
     expect(body).toMatch(/<meta property="og:image" content="[^"]+screenshots\/1\.png">/);
   });
 
+  it('escapes the entry path in both the player URL and the pinned build link', async () => {
+    const game = await listed('test.entry', { entry: 'play%20here.html' });
+    await rename(join(game, 'index.html'), join(game, 'play%20here.html'));
+    const { creation } = await addCreation(s.store, { dir: game });
+    const { body } = await html('c/test.entry');
+    const play = body.match(/data-play="([^"]+)"/)![1]!;
+    expect((await fetch(play)).status).toBe(200);
+    expect(body).toContain(`href="${s.gameUrl}${creation.releases[0]!.digest.replace(':', '-')}/play%2520here.html"`);
+  });
+
   it('clears listing fields when a release drops them, and keeps every release in the history', async () => {
     const game = await listed('test.owned-listing', { name: 'Owned', description: 'First.', categories: ['card'] }, 1);
     const key = join(dir, 'owner.pem');
     expect((await upload(s.url, game, key, { seq: 1 })).status).toBe(201);
-    const { description: _d, categories: _c, screenshots: _s, ...m } = JSON.parse(await readFile(join(game, 'kadrum.json'), 'utf8'));
+    const listings = await Promise.all(['', 'games', 'category/card'].map(async (path) => {
+      const response = await fetch(`${s.url}${path}`);
+      expect(await response.text()).toContain('First.');
+      const headers = { 'if-none-match': response.headers.get('etag')! };
+      expect((await fetch(`${s.url}${path}`, { headers })).status).toBe(304);
+      return { path, headers };
+    }));
+    const { description: _d, categories: _c, screenshots: _s, source: _src, remix: _r, ...m } = JSON.parse(await readFile(join(game, 'kadrum.json'), 'utf8'));
     await writeFile(join(game, 'kadrum.json'), JSON.stringify({ ...m, version: '2.0.0' }));
     expect((await upload(s.url, game, key, { seq: 2 })).status).toBe(201);
+    for (const { path, headers } of listings) {
+      const response = await fetch(`${s.url}${path}`, { headers });
+      expect(response.status).toBe(200);
+      expect(await response.text()).not.toContain('First.');
+    }
     const c = s.store.creations.get('test.owned-listing')!;
     expect([c.description, c.categories, c.releases.at(-1)!.screenshots]).toEqual([undefined, undefined, undefined]);
     expect([c.source, c.license, c.remixAllowed]).toEqual([undefined, undefined, undefined]);

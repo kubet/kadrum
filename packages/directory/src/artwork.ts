@@ -57,14 +57,17 @@ async function findIcon(dir: string) {
 }
 
 /** Each release's export is immutable, including whether it has artwork. */
-export function buildArtwork(dataDir: string) {
+export function buildArtwork(dataDir: string, origin: string) {
   const cache = new Map<string, Promise<string | undefined>>();
-  return async (c: Creation, origin: string) => {
+  return (c: Creation) => {
     const release = c.kind === 'build' && c.releases.at(-1);
-    if (!release) return;
+    if (!release || release.screenshots?.length) return;
     const key = release.digest.replace(':', '-');
-    if (!cache.has(key)) cache.set(key, findIcon(join(dataDir, 'builds', key)));
-    const icon = await cache.get(key);
-    if (icon) return `${origin}/${encodeURIComponent(key)}/${icon}`;
+    let url = cache.get(key);
+    if (!url) {
+      url = findIcon(join(dataDir, 'builds', key)).then((icon) => icon && `${origin}/${encodeURIComponent(key)}/${icon}`);
+      cache.set(key, url);
+    }
+    return url;
   };
 }

@@ -1,14 +1,12 @@
-import { CATEGORIES, check, digest, guarded, MAX_CATEGORIES, MAX_DESCRIPTION, requestPath, sendFile, unpack, verifyRelease, type SignedRelease } from '@kadrum/cli';
+import { CATEGORIES, check, guarded, listen, MAX_CATEGORIES, MAX_DESCRIPTION, requestPath, sendFile, unpack, verifyRelease, type Category, type SignedRelease } from '@kadrum/cli';
 import { handler, Registry } from '@kadrum/sessions';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { buildArtwork } from './artwork.js';
 import { metrics } from './metrics.js';
-import { creationPage, homePage, isCategory, listingPage, notFoundPage, type Card } from './pages.js';
-import { pwaAssets } from './pwa.js';
+import { creationPage, CSS, homePage, isCategory, listingPage, notFoundPage, type Card } from './pages.js';
+import { asset, pwaAssets, type Asset } from './pwa.js';
 import { STAGES, Store, type Creation, type Event } from './store.js';
 
 export interface DirectoryOptions {
@@ -166,12 +164,23 @@ const readBody = (req: IncomingMessage, limit = 1e6) =>
 const send = (res: ServerResponse, status: number, body: string | Buffer | object, type = 'application/json') =>
   res.writeHead(status, { 'content-type': type }).end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 
+function sendAsset(req: IncomingMessage, res: ServerResponse, { type, body, etag }: Asset) {
+  const headers = { 'cache-control': 'no-cache', etag, 'content-type': type };
+  const match = req.headers['if-none-match'];
+  if (match === etag || match === '*' || match?.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag.slice(2))) {
+    return res.writeHead(304, headers).end();
+  }
+  return res.writeHead(200, headers).end(body);
+}
+
 export async function startDirectory(options: DirectoryOptions) {
-  const store = new Store(options.dataDir);
+  // Only the fixed listing routes are shared. Details include live sessions and events.
+  const listings = new Map<string, Promise<Asset>>();
+  const store = new Store(options.dataDir, () => listings.clear());
   await store.load();
   const registry = new Registry();
   const sessions = handler(registry, '/api/sessions');
-  const clientJs = await readFile(fileURLToPath(new URL('./client.bundle.js', import.meta.url))).catch(() => null);
+  const assets = await pwaAssets(CSS);
   // Games origin. Static files only: nothing a creator uploads ever runs here.
   //   /sha256-<hex>/...  one release, never changes: cached for a year
   //   /<id>/...          the latest release: a stable URL, so installed games (PWA scope) receive updates
@@ -190,19 +199,27 @@ export async function startDirectory(options: DirectoryOptions) {
       return sendFile(res, builds, `/${latest.digest.replace(':', '-')}/${rest.join('/')}`, headers);
     }),
   );
-  await new Promise<void>((r) => games.listen(options.gamePort ?? 0, options.host ?? '127.0.0.1', r));
-  const localGames = `http://127.0.0.1:${(games.address() as AddressInfo).port}`;
-  const gameOrigin = (options.gameOrigin ?? localGames).replace(/\/$/, '');
-  const assets = pwaAssets();
-  const artwork = buildArtwork(options.dataDir);
+  const gameServer = await listen(games, options.gamePort, options.host);
+  const gameOrigin = (options.gameOrigin ?? gameServer.url).replace(/\/$/, '');
+  const artwork = buildArtwork(options.dataDir, gameOrigin);
 
-  const healthTimer = setInterval(async () => {
-    for (const c of store.creations.values()) if (c.kind === 'url' && c.url) await store.save({ ...c, health: await probe(c.url) });
-  }, 10 * 60_000);
-  healthTimer.unref();
+  const html = 'text/html; charset=utf-8';
+  const listing = async (path: string, category?: Category) => {
+    const list = Array.from(store.creations.values(), (creation): Card => ({ creation, icon: undefined }));
+    const pending: Promise<void>[] = [];
+    for (const card of list) {
+      if (category && !card.creation.categories?.includes(category)) continue;
+      const icon = artwork(card.creation);
+      if (icon) pending.push(icon.then((url) => { card.icon = url; }));
+    }
+    list.sort((a, b) => b.creation.createdAt.localeCompare(a.creation.createdAt));
+    await Promise.all(pending);
+    return asset(html, path === '/' ? homePage(list, gameOrigin) : listingPage(list, gameOrigin, category));
+  };
 
   const server = createServer(async (req, res) => {
-    const url = new URL(req.url ?? '/', 'http://x');
+    const url = URL.parse(req.url ?? '/', 'http://x');
+    if (!url) return send(res, 400, 'bad request', 'text/plain');
     const path = url.pathname;
     const get = req.method === 'GET' || req.method === 'HEAD';
     try {
@@ -221,18 +238,18 @@ export async function startDirectory(options: DirectoryOptions) {
         if (!named[1]) return res.writeHead(302, { location: `/c/${encodeURIComponent(c.id)}` }).end();
         return send(res, 200, { address: `@${c.owner}/${c.id}`, releases: c.releases.flatMap((x) => (x.signed ? [x.signed] : [])) });
       }
-      const html = 'text/html; charset=utf-8';
-      /** Every creation, newest first, with its icon. */
-      const cards = async (): Promise<Card[]> => {
-        const list = [...store.creations.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-        return Promise.all(list.map(async (creation) => ({ creation, icon: await artwork(creation, gameOrigin) })));
-      };
-      if (get && path === '/') return send(res, 200, homePage(await cards(), gameOrigin), html);
-      if (get && path === '/games') return send(res, 200, listingPage(await cards(), gameOrigin), html);
-      if (get && path.startsWith('/category/')) {
-        const name = path.slice('/category/'.length);
-        if (!isCategory(name)) return send(res, 404, notFoundPage('There is no category by that name.'), html);
-        return send(res, 200, listingPage(await cards(), gameOrigin, name), html);
+      if (get && (path === '/' || path === '/games' || path.startsWith('/category/'))) {
+        const category = path.startsWith('/category/') ? path.slice('/category/'.length) : undefined;
+        if (category !== undefined && !isCategory(category)) {
+          return send(res, 404, notFoundPage('There is no category by that name.'), html);
+        }
+        let page = listings.get(path);
+        if (!page) {
+          page = listing(path, category);
+          listings.set(path, page);
+          page.catch(() => { if (listings.get(path) === page) listings.delete(path); });
+        }
+        return sendAsset(req, res, await page);
       }
       if (get && path.startsWith('/c/')) {
         let id: string;
@@ -245,14 +262,12 @@ export async function startDirectory(options: DirectoryOptions) {
         if (!c) return send(res, 404, notFoundPage('No game has that address.'), html);
         const remixes = [...store.creations.values()].filter((x) => x.remixOf === c.id);
         const live = c.multiplayer ? registry.list({ game: c.id, compat: c.multiplayer }) : null;
-        const icon = await artwork(c, gameOrigin);
+        const icon = await artwork(c);
         return send(res, 200, creationPage(c, metrics(c, store.events), gameOrigin, remixes, live, icon), html);
       }
-      if (get && path === '/assets/client.js') {
-        return clientJs ? send(res, 200, clientJs, 'text/javascript') : send(res, 503, '// run pnpm build', 'text/javascript');
-      }
-      const asset = get ? assets.get(path) : undefined;
-      if (asset) return send(res, 200, asset.body, asset.type);
+      const file = get && assets.get(path);
+      if (file) return sendAsset(req, res, file);
+      if (get && (path === '/assets/client.js' || path === '/assets/game.js')) return send(res, 503, 'Directory client unavailable.', 'text/plain');
       if (get && path === '/api/creations') return send(res, 200, [...store.creations.values()]);
       const mm = path.match(/^\/api\/creations\/([^/]+)\/metrics$/);
       if (get && mm) {
@@ -319,17 +334,33 @@ export async function startDirectory(options: DirectoryOptions) {
     }
   });
 
-  await new Promise<void>((r) => server.listen(options.port ?? 0, options.host ?? '127.0.0.1', r));
-  const { port } = server.address() as AddressInfo;
+  const directory = await listen(server, options.port, options.host).catch(async (error) => {
+    await gameServer.close();
+    throw error;
+  });
+  const healthTimer = setInterval(async () => {
+    for (const c of store.creations.values()) {
+      if (c.kind !== 'url' || !c.url) continue;
+      const health = await probe(c.url);
+      if (store.creations.get(c.id) !== c) continue;
+      try {
+        await store.save({ ...c, health });
+      } catch (error) {
+        if (error instanceof Error && 'status' in error && error.status === 409) continue;
+        console.error(`Could not save health for ${c.id}:`, error);
+      }
+    }
+  }, 10 * 60_000);
+  healthTimer.unref();
+
   return {
-    url: `http://127.0.0.1:${port}/`,
+    url: directory.url,
     gameUrl: `${gameOrigin}/`,
     store,
     registry,
     async close() {
       clearInterval(healthTimer);
-      await new Promise((r) => server.close(r));
-      await new Promise((r) => games.close(r));
+      await Promise.all([directory.close(), gameServer.close()]);
     },
   };
 }

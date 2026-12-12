@@ -11,6 +11,8 @@ const bundles = [
   // Keep the executable a single module; the library still ships as individual modules.
   { in: 'packages/cli/src/bin.ts', out: 'packages/cli/dist/bin.js', node: true, sourcemap: true },
   { in: 'packages/directory/src/client.ts', out: 'packages/directory/dist/client.bundle.js' },
+  // Match ./client.js before resolution to client.ts: both modules are served side by side under /assets/.
+  { in: 'packages/directory/src/game.ts', out: 'packages/directory/dist/game.bundle.js', external: ['*/client.js'] },
   // The whole directory server in one file: deploys need no package manager or node_modules.
   { in: 'packages/directory/src/bin.ts', out: 'packages/directory/dist/kadrum-directory.mjs', node: true },
 ];

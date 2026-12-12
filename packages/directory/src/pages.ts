@@ -3,8 +3,9 @@ import type { Metrics } from './metrics.js';
 import { themeColor } from './pwa.js';
 import type { Creation, Stage } from './store.js';
 
-const esc = (s: unknown) =>
-  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const escapeChar = (c: string) => entities[c]!;
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, escapeChar);
 
 export interface Card {
   creation: Creation;
@@ -17,7 +18,7 @@ const NEW_LIMIT = 12;
 /** Cards per category row on the home page. */
 const ROW_LIMIT = 8;
 
-export const CATEGORY_LABEL: Record<Category, string> = {
+const CATEGORY_LABEL: Record<Category, string> = {
   action: 'Action', arcade: 'Arcade', puzzle: 'Puzzle', racing: 'Racing', sports: 'Sports', shooter: 'Shooter',
   platformer: 'Platformer', strategy: 'Strategy', simulation: 'Simulation', adventure: 'Adventure', rpg: 'RPG',
   card: 'Card', word: 'Word', music: 'Music', casual: 'Casual',
@@ -31,23 +32,40 @@ const categoryHref = (k: Category) => `/category/${k}`;
 const encodePath = (p: string) => p.split('/').map(encodeURIComponent).join('/');
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** Screenshots of the latest release, at their pinned (immutable) URLs on the game origin. */
-export function screenshotUrls(c: Creation, gameOrigin: string): string[] {
-  const r = c.kind === 'build' ? c.releases.at(-1) : undefined;
-  return (r?.screenshots ?? []).map((p) => `${gameOrigin}/${r!.digest.replace(':', '-')}/${encodePath(p)}`);
+/** Listing cards need only the cover, not the entire gallery. */
+function coverUrl(c: Creation, gameOrigin: string) {
+  const release = c.kind === 'build' ? c.releases.at(-1) : undefined;
+  const first = release?.screenshots?.[0];
+  if (release && first) return `${gameOrigin}/${release.digest.replace(':', '-')}/${encodePath(first)}`;
 }
 
-/** Categories that have games, with counts: most games first, then list order. */
-export function categoryCounts(cards: Card[]): [Category, number][] {
-  const n = new Map<Category, number>();
-  for (const { creation } of cards) for (const k of categoriesOf(creation)) n.set(k, (n.get(k) ?? 0) + 1);
-  return CATEGORIES.filter((k) => n.has(k)).map((k): [Category, number] => [k, n.get(k)!]).sort((a, b) => b[1] - a[1]);
+interface Shelf {
+  category: Category;
+  count: number;
+  cards: Card[];
 }
 
-const date = (iso: string) =>
-  `<time datetime="${esc(iso.slice(0, 10))}">${esc(new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }))}</time>`;
+/** Count all games in one pass, keeping only the cards this page will display. */
+function shelves(cards: Card[], page: 'home' | 'all' | Category) {
+  const groups = new Map<string, Shelf>();
+  for (const category of CATEGORIES) groups.set(category, { category, count: 0, cards: [] });
+  for (const card of cards) {
+    if (!card.creation.categories) continue;
+    for (const key of card.creation.categories) {
+      const group = groups.get(key);
+      if (!group) continue;
+      group.count++;
+      if (page === key || (page === 'home' && group.count <= ROW_LIMIT)) group.cards.push(card);
+    }
+  }
+  // Stable sort breaks ties in manifest category order.
+  return [...groups.values()].filter((g) => g.count).sort((a, b) => b.count - a.count);
+}
 
-const CSS = `
+const dateFormat = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
+const date = (iso: string) => `<time datetime="${esc(iso.slice(0, 10))}">${dateFormat.format(new Date(iso))}</time>`;
+
+export const CSS = `
 :root{color-scheme:dark;--bg:${themeColor};--raise:#14111c;--card:#18151f;--card-2:#211d2b;--line:#2a2535;--line-2:#3d3550;--fg:#f5f2fb;--soft:#d9d2e8;--mute:#a9a2b9;--accent:#c4adff;--play:#7650f0;--play-hover:#6743e2;--ok:#86dcb7;--bad:#ff9fab;--r:14px}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -237,19 +255,20 @@ const fullscreenIcon = '<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" 
 interface Meta {
   description?: string | undefined;
   image?: string | undefined;
+  player?: boolean;
 }
 
 const layout = (title: string, body: string, meta: Meta = {}) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
 ${meta.description ? `<meta name="description" content="${esc(meta.description)}">` : ''}<meta property="og:title" content="${esc(title)}">${meta.image ? `<meta property="og:image" content="${esc(meta.image)}">` : ''}
 <meta name="theme-color" content="${themeColor}"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon-192.png"><style>${CSS}</style></head>
+<link rel="apple-touch-icon" href="/icon-192.png"><link rel="stylesheet" href="/assets/style.css"></head>
 <body><a class="skip" href="#main">Skip to content</a>
 <header class="masthead"><div class="wrap"><a class="brand" href="/"><img src="/icon.svg" alt="" width="30" height="30">Kadrum</a>
 <nav class="nav" aria-label="Main"><a href="/#categories">Categories</a><a href="/#make">Make a game</a></nav></div></header>
 <main id="main" class="wrap">${body}</main>
 <footer class="footer"><div class="wrap"><span>Kadrum, an open directory of browser games</span><nav aria-label="Footer"><a href="/games">All games</a><a href="/#make">Make a game</a><a href="/api/creations">API</a></nav></div></footer>
-<script type="module" src="/assets/client.js"></script></body></html>`;
+<script type="module" src="/assets/client.js"></script>${meta.player ? '<script type="module" src="/assets/game.js"></script>' : ''}</body></html>`;
 
 const health = (c: Creation) => {
   const r = c.releases.at(-1);
@@ -284,7 +303,7 @@ function art(c: Creation, icon: string | undefined) {
     }
   }
   return `<span class="art" style="--tile:${tile};--ink:${ink}" aria-hidden="true">${
-    icon ? `<img src="${esc(icon)}" alt="" data-game-icon>` : ''
+    icon ? `<img src="${esc(icon)}" alt="" loading="lazy" data-game-icon>` : ''
   }<svg viewBox="0 0 7 7"><path d="${pixels}"/></svg></span>`;
 }
 
@@ -292,23 +311,24 @@ function art(c: Creation, icon: string | undefined) {
 const cover = (c: Creation, icon: string | undefined, shot: string | undefined) =>
   `<span class="cover">${art(c, shot ? undefined : icon)}${shot ? `<img src="${esc(shot)}" alt="" width="640" height="360" loading="lazy" decoding="async" data-cover>` : ''}</span>`;
 
+const categoryTags = new Map(CATEGORIES.map((k) => [k, `<li><a class="tag" href="${categoryHref(k)}">${esc(CATEGORY_LABEL[k])}</a></li>`]));
 const tags = (list: Category[]) =>
-  list.length ? `<ul class="tags" aria-label="Categories">${list.map((k) => `<li><a class="tag" href="${esc(categoryHref(k))}">${esc(CATEGORY_LABEL[k])}</a></li>`).join('')}</ul>` : '';
+  list.length ? `<ul class="tags" aria-label="Categories">${list.map((k) => categoryTags.get(k)).join('')}</ul>` : '';
 
 function card({ creation: c, icon }: Card, gameOrigin: string) {
-  return `<li><article class="card" data-creation="${esc(c.id)}">${cover(c, icon, screenshotUrls(c, gameOrigin)[0])}
+  return `<li><article class="card" data-creation="${esc(c.id)}">${cover(c, icon, coverUrl(c, gameOrigin))}
 <div class="card-body"><h3 class="card-title"><a href="${esc(gameHref(c))}">${esc(c.name)}</a></h3><p class="card-by">By ${esc(c.creator)}</p>
 ${c.description ? `<p class="card-desc">${esc(c.description)}</p>` : ''}${warning(c)}${tags(categoriesOf(c))}</div></article></li>`;
 }
 
-const grid = (cards: Card[], gameOrigin: string) => `<ul class="grid">${cards.map((x) => card(x, gameOrigin)).join('')}</ul>`;
+const grid = (cards: Card[], render: (c: Card) => string) => `<ul class="grid">${cards.map(render).join('')}</ul>`;
 
-function categoryBar(counts: [Category, number][], total: number, current?: Category | 'all') {
+function categoryBar(groups: Shelf[], total: number, current?: Category | 'all') {
   if (!total) return '';
   const item = (href: string, label: string, n: number, on: boolean) =>
     `<li><a href="${esc(href)}"${on ? ' aria-current="page"' : ''}>${esc(label)}<span class="count">${esc(n)}<span class="sr"> ${n === 1 ? 'game' : 'games'}</span></span></a></li>`;
-  return `<nav class="catbar" id="categories" aria-label="Categories"><ul>${item('/games', 'All games', total, current === 'all')}${counts
-    .map(([k, n]) => item(categoryHref(k), CATEGORY_LABEL[k], n, current === k))
+  return `<nav class="catbar" id="categories" aria-label="Categories"><ul>${item('/games', 'All games', total, current === 'all')}${groups
+    .map(({ category: k, count }) => item(categoryHref(k), CATEGORY_LABEL[k], count, current === k))
     .join('')}</ul></nav>`;
 }
 
@@ -329,11 +349,21 @@ const make = `<section class="make" id="make" aria-labelledby="make-title"><div>
 
 /** `cards` newest first. */
 export function homePage(cards: Card[], gameOrigin: string): string {
-  const counts = categoryCounts(cards);
+  const groups = shelves(cards, 'home');
+  // A game can appear in New and on several shelves. Reuse its markup within this response.
+  const rendered = new Map<Card, string>();
+  const render = (x: Card) => {
+    let html = rendered.get(x);
+    if (!html) {
+      html = card(x, gameOrigin);
+      rendered.set(x, html);
+    }
+    return html;
+  };
   let head = `<section class="intro"><p class="eyebrow">Open game directory</p><h1>Play browser games.<span>Make your own.</span></h1>
 <p>Kadrum is a directory and toolkit for games that run unchanged on their own, in other sites, or as apps.</p></section>`;
   for (const x of cards) {
-    const [shot] = screenshotUrls(x.creation, gameOrigin);
+    const shot = coverUrl(x.creation, gameOrigin);
     if (!shot) continue;
     head = `<h1 class="sr">Kadrum: browser games</h1>${feature(x, shot, gameOrigin)}`;
     break;
@@ -341,29 +371,29 @@ export function homePage(cards: Card[], gameOrigin: string): string {
   const fresh = cards.length
     ? `<section class="section" aria-labelledby="new-title"><div class="section-head"><h2 id="new-title">New</h2>${
         cards.length > NEW_LIMIT ? `<a class="more" href="/games">All ${esc(cards.length)} games</a>` : ''
-      }</div>${grid(cards.slice(0, NEW_LIMIT), gameOrigin)}</section>`
+      }</div>${grid(cards.slice(0, NEW_LIMIT), render)}</section>`
     : '<p class="empty-note section">No games have been published yet.</p>';
-  const rows = counts
-    .map(([k, n]) => {
-      const list = cards.filter((x) => categoriesOf(x.creation).includes(k)).slice(0, ROW_LIMIT);
+  const rows = groups
+    .map(({ category: k, count: n, cards: list }) => {
       return `<section class="section" aria-labelledby="row-${esc(k)}"><div class="section-head"><h2 id="row-${esc(k)}"><a href="${esc(categoryHref(k))}">${esc(CATEGORY_LABEL[k])}${chevron}</a></h2>${
         n > list.length ? `<a class="more" href="${esc(categoryHref(k))}">See all ${esc(n)}</a>` : ''
-      }</div><ul class="shelf">${list.map((x) => card(x, gameOrigin)).join('')}</ul></section>`;
+      }</div><ul class="shelf">${list.map(render).join('')}</ul></section>`;
     })
     .join('');
-  return layout('Kadrum: browser games', head + categoryBar(counts, cards.length) + fresh + rows + make, {
+  return layout('Kadrum: browser games', head + categoryBar(groups, cards.length) + fresh + rows + make, {
     description: 'Browser games that run on their own, inside other sites, or installed as apps.',
   });
 }
 
 /** All games, or one category's. `all` is every card, newest first, for the category bar. */
 export function listingPage(all: Card[], gameOrigin: string, category?: Category): string {
-  const cards = category ? all.filter((x) => categoriesOf(x.creation).includes(category)) : all;
+  const groups = shelves(all, category ?? 'all');
+  const cards = category ? groups.find((g) => g.category === category)?.cards ?? [] : all;
   const title = category ? CATEGORY_LABEL[category] : 'All games';
   return layout(`${category ? `${title} games` : title} · Kadrum`, `<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Store</a></li></ol></nav>
 <header class="page-head">${category ? '<p class="eyebrow">Category</p>' : ''}<h1>${esc(title)}</h1><p class="mute">${esc(plural(cards.length, 'game', 'games'))}</p></header>
-${categoryBar(categoryCounts(all), all.length, category ?? 'all')}
-<div class="section">${cards.length ? grid(cards, gameOrigin) : `<p class="empty-note">No ${esc(title.toLowerCase())} games yet.</p>`}</div>`);
+${categoryBar(groups, all.length, category ?? 'all')}
+<div class="section">${cards.length ? grid(cards, (x) => card(x, gameOrigin)) : `<p class="empty-note">No ${esc(title.toLowerCase())} games yet.</p>`}</div>`);
 }
 
 export function notFoundPage(message: string): string {
@@ -403,7 +433,10 @@ function gallery(c: Creation, shots: string[]) {
     ? '<div class="lightbox-nav"><button class="button" type="button" data-prev>Previous</button><span data-shot-count aria-live="polite"></span><button class="button" type="button" data-next>Next</button></div>'
     : '<span></span>';
   return `<section class="block" aria-labelledby="shots-title"><h2 class="sr" id="shots-title">Screenshots</h2><ul class="gallery">${shots
-    .map((u, i) => `<li><a href="${esc(u)}" target="_blank" rel="noopener" data-shot><img src="${esc(u)}" alt="${esc(`${c.name}, screenshot ${i + 1} of ${shots.length}`)}" width="640" height="360" loading="lazy" decoding="async"></a></li>`)
+    .map((url, i) => {
+      const u = esc(url);
+      return `<li><a href="${u}" target="_blank" rel="noopener" data-shot><img src="${u}" alt="${esc(`${c.name}, screenshot ${i + 1} of ${shots.length}`)}" width="640" height="360" loading="lazy" decoding="async"></a></li>`;
+    })
     .join('')}</ul>
 <dialog class="lightbox" aria-label="${esc(`${c.name} screenshots`)}" data-lightbox><figure><img alt="" width="1280" height="720" data-lightbox-image>
 <figcaption class="lightbox-bar">${nav}<form method="dialog"><button class="button">Close</button></form></figcaption></figure></dialog></section>`;
@@ -411,26 +444,31 @@ function gallery(c: Creation, shots: string[]) {
 
 export function creationPage(c: Creation, m: Metrics, gameOrigin: string, remixes: Creation[], sessions: unknown[] | null, icon?: string): string {
   const latest = c.releases.at(-1);
-  const shots = screenshotUrls(c, gameOrigin);
+  const latestDate = latest && date(latest.at);
+  const base = c.kind === 'build' && latest ? `${gameOrigin}/${latest.digest.replace(':', '-')}/` : undefined;
+  const shots = base && latest?.screenshots ? latest.screenshots.map((path) => base + encodePath(path)) : [];
   const cats = categoriesOf(c);
-  const build = (digest: string) => `${gameOrigin}/${digest.replace(':', '-')}/`;
+  const categoryTagsHtml = tags(cats);
   const play =
     c.kind === 'build' && latest
-      ? `<div class="player" id="play" data-player><div class="stage" data-play="${esc(`${gameOrigin}/${encodeURIComponent(c.id)}/${c.entry}`)}" data-id="${esc(c.id)}" data-build="${esc(latest.digest)}" data-name="${esc(c.name)}">
+      ? `<div class="player" id="play" data-player><div class="stage" data-play="${esc(`${gameOrigin}/${encodeURIComponent(c.id)}/${encodePath(latest.entry ?? c.entry ?? 'index.html')}`)}" data-id="${esc(c.id)}" data-build="${esc(latest.digest)}" data-name="${esc(c.name)}">
 <div class="stage-cover">${shots[0] ? `<img class="stage-shot" src="${esc(shots[0])}" alt="" fetchpriority="high" data-cover>` : `<span class="stage-tile">${art(c, icon)}</span>`}<button class="button primary big" type="button" data-launch>${playIcon} Play</button></div></div>
 <div class="player-bar"><span class="mute" role="status">Game stage</span><span class="player-actions"><a class="button" href="${esc(`${gameOrigin}/${encodeURIComponent(c.id)}/`)}" target="_blank" rel="noopener" title="Opens the game on its own page, where the browser offers to install it">Open as app</a><button class="button" type="button" data-fullscreen disabled>${fullscreenIcon}<span>Fullscreen</span></button></span></div></div>`
       : `<div class="player"><div class="stage"><div class="stage-cover outbound"><span class="stage-tile">${art(c, undefined)}</span><a class="button primary big" href="${esc(c.url)}" rel="noopener" target="_blank" data-outbound="${esc(c.id)}">${playIcon} Play on ${esc(new URL(c.url!).hostname)}</a></div></div></div>`;
-  const releases = c.releases.slice().reverse().map((r, i) => {
+  let releases = '';
+  for (let i = c.releases.length - 1; i >= 0; i--) {
+    const r = c.releases[i]!;
     const hex = r.digest.replace(/^sha256:/, '');
     const entry = encodePath(r.entry ?? c.entry ?? 'index.html');
-    return `<tr><td>${esc(r.version)}${i === 0 ? ' <span class="chip">Latest</span>' : ''}</td><td>${date(r.at)}</td><td><a href="${esc(build(r.digest) + entry)}" target="_blank" rel="noopener" title="${esc(r.digest)}"><span class="sr">Play build </span><code>${esc(hex.slice(0, 8))}</code></a></td><td>${r.check.ok ? 'Pass' : esc(plural(r.check.errors, 'error', 'errors'))}</td></tr>`;
-  }).join('');
+    const url = `${gameOrigin}/${r.digest.replace(':', '-')}/${entry}`;
+    releases += `<tr><td>${esc(r.version)}${r === latest ? ' <span class="chip">Latest</span>' : ''}</td><td>${r === latest ? latestDate : date(r.at)}</td><td><a href="${esc(url)}" target="_blank" rel="noopener" title="${esc(r.digest)}"><span class="sr">Play build </span><code>${esc(hex.slice(0, 8))}</code></a></td><td>${r.check.ok ? 'Pass' : esc(plural(r.check.errors, 'error', 'errors'))}</td></tr>`;
+  }
   const source = c.source && /^https?:\/\//i.test(c.source) ? `<a href="${esc(c.source)}">View source</a>${c.license ? ` (${esc(c.license)})` : ''}` : 'Not published';
   const facts = [
     `<dt>Creator</dt><dd>${esc(c.creator)}</dd>`,
-    cats.length ? `<dt>Categories</dt><dd>${tags(cats)}</dd>` : '',
-    `<dt>Released</dt><dd>${date(c.createdAt)}</dd>`,
-    latest ? `<dt>Version</dt><dd>${esc(latest.version)}, ${date(latest.at)}</dd>` : '',
+    cats.length ? `<dt>Categories</dt><dd>${categoryTagsHtml}</dd>` : '',
+    `<dt>Released</dt><dd>${c.createdAt === latest?.at ? latestDate : date(c.createdAt)}</dd>`,
+    latest ? `<dt>Version</dt><dd>${esc(latest.version)}, ${latestDate}</dd>` : '',
     c.owner ? `<dt>Address</dt><dd><a href="/api/names/@${esc(c.owner)}/${esc(c.id)}" title="Signed release history"><code>@${esc(c.owner.slice(0, 8))}…/${esc(c.id)}</code></a></dd>` : '',
     `<dt>Controls</dt><dd>${c.input.length ? esc(c.input.join(', ')) : 'Not specified'}</dd>`,
     `<dt>Check</dt><dd>${health(c)}</dd>`,
@@ -442,9 +480,9 @@ export function creationPage(c: Creation, m: Metrics, gameOrigin: string, remixe
   ].join('');
   const crumbs = `<nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Store</a></li>${cats[0] ? `<li><a href="${esc(categoryHref(cats[0]))}">${esc(CATEGORY_LABEL[cats[0]])}</a></li>` : ''}</ol></nav>`;
   return layout(`${c.name} · Kadrum`, `${crumbs}<div class="game">
-<header class="game-head"><h1>${esc(c.name)}</h1><p class="byline">By <strong>${esc(c.creator)}</strong></p>${c.description ? `<p class="game-desc">${esc(c.description)}</p>` : ''}${tags(cats)}</header>
+<header class="game-head"><h1>${esc(c.name)}</h1><p class="byline">By <strong>${esc(c.creator)}</strong></p>${c.description ? `<p class="game-desc">${esc(c.description)}</p>` : ''}${categoryTagsHtml}</header>
 <div class="game-main">${play}${gallery(c, shots)}</div>
 <aside class="game-side" aria-labelledby="details-title"><section class="panel"><h2 id="details-title">Details</h2><dl class="facts">${facts}</dl></section></aside>
 ${releases ? `<section class="block game-releases" aria-labelledby="releases-title"><h2 id="releases-title">Releases</h2><table><thead><tr><th scope="col">Version</th><th scope="col">Date</th><th scope="col">Build</th><th scope="col">Check</th></tr></thead><tbody>${releases}</tbody></table></section>` : ''}
-<section class="block game-audience" aria-labelledby="audience-title"><h2 id="audience-title">Audience funnel</h2>${funnelTable(m)}</section></div>`, { description: c.description, image: shots[0] });
+<section class="block game-audience" aria-labelledby="audience-title"><h2 id="audience-title">Audience funnel</h2>${funnelTable(m)}</section></div>`, { description: c.description, image: shots[0], player: !!base });
 }
