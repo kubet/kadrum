@@ -33,4 +33,4 @@ $SSH -p "$port" "$host" 'set -eu
   systemctl reload nginx
   sleep 1
   curl -fsS -o /dev/null -w "directory %{http_code}\n" http://127.0.0.1:4000/
-  curl -fsS -o /dev/null -w "via nginx %{http_code}\n" -H "Host: kadrum.dev" http://127.0.0.1/'
+  curl -fsS -o /dev/null -w "via nginx %{http_code}\n" --resolve kadrum.dev:443:127.0.0.1 https://kadrum.dev/'
