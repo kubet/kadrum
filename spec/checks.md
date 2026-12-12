@@ -14,18 +14,20 @@ Every finding: `{code, severity, message, file?, line?, evidence?, fix?, profile
 | `path.case-mismatch` | error | Reference matches a file only case-insensitively |
 | `path.root-absolute` | warning | `/path` breaks under a sub-path |
 | `path.outside-export` | error | Reference leaves the export folder |
+| `module.bare-specifier` | error | Static `import … from 'pkg'` with no import map (dynamic `import()` is skipped: often a guarded Node branch) |
 | `server.precompressed` | warning | `.br`/`.gz`/`.unityweb` need Content-Encoding headers |
 | `sdk.absent` | info / warning | No SDK: host cannot see readiness or grant capabilities |
 | `network.external` | info | External resource or network call |
+| `network.insecure` | warning | `http://` or `ws://`: blocked as mixed content on HTTPS |
 | `network.forbidden` | error | Same, under a profile that forbids network |
 | `size.initial`, `size.total` | per profile | Over a budget |
 | `size.initial-unverified` | info | Static estimate under budget, total over it |
 
-JS scanning is static: it sees string literals, not paths built at runtime. `--run` covers the rest.
+HTML attributes (quoted or not), CSS `url()`/`@import`, JS module specifiers and workers resolve against their own file; other JS string literals that look like asset paths are a heuristic (warning) and resolve against the document or the script. Paths built at runtime are invisible statically; `--run` covers them.
 
 ## Runtime (`--run`, `--url`)
 
-Runs the build top-level and inside `@kadrum/host` in headless Chromium, on different origins.
+Serves the export under a sub-path (`/kadrum-check/`), as portals and the directory do, and runs it top-level and inside `@kadrum/host` in headless Chromium, on different origins.
 
 | Code | Severity | Finding |
 |---|---|---|
@@ -33,6 +35,7 @@ Runs the build top-level and inside `@kadrum/host` in headless Chromium, on diff
 | `runtime.console-error` | warning | `console.error` |
 | `runtime.http-status` | error | Request to the game origin returned ≥ 400 |
 | `runtime.request-failed` | error | Request to the game origin failed |
+| `runtime.external-failed` | warning | Request to another origin failed (URL and reason given) |
 | `runtime.mime` | error | `.wasm`/`.js`/`.css`/`.json` served with the wrong Content-Type |
 | `runtime.embed-blocked` | error | X-Frame-Options or CSP `frame-ancestors` forbids embedding |
 | `runtime.no-hello` | info | No SDK handshake: readiness unknown |

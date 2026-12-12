@@ -23,7 +23,7 @@ node eval/run.mjs                           # everything; results in eval/result
 node eval/score.mjs eval/results/<file>.jsonl
 ```
 
-Needs the agent CLI from `pilot.json` (default `claude`), git, Chromium for playwright-core, and Godot for the last game. Each run clones into `eval/work/` (gitignored).
+Needs the agent CLI from `pilot.json` (default `claude`), git, Chromium for playwright-core, and Godot for the last game. Each run clones into `$TMPDIR/kadrum-eval/` (override with `KADRUM_EVAL_DIR`), outside this repo so agents can't read Kadrum's own files.
 
 ## Measured per condition
 

@@ -22,8 +22,15 @@ describe('check', () => {
         'warning:server.precompressed:Build/game.data.br',
         'info:network.external:index.html',
         'info:network.external:main.js',
+        'warning:network.insecure:index.html',
+        'error:asset.missing:mod.js',
+        'error:module.bare-specifier:mod.js',
+        'error:path.outside-export:mod.js',
       ]),
     );
+    const mod = r.diagnostics.filter((d) => d.file === 'mod.js');
+    expect(mod.map((d) => d.code).sort()).toEqual(['asset.missing', 'module.bare-specifier', 'path.outside-export']);
+    expect(r.diagnostics.find((d) => d.code === 'path.outside-export' && d.file === 'index.html' && d.evidence?.includes('favicon'))).toBeTruthy();
     expect(codes.filter((c) => c.includes('hero.png'))).toEqual([]);
     expect(r.diagnostics.some((d) => d.evidence?.includes('docs.html'))).toBe(false);
     expect(r.ok).toBe(false);
@@ -31,7 +38,7 @@ describe('check', () => {
 
   it('turns external network use into errors under gamesnacks', async () => {
     const r = await check(broken, ['gamesnacks']);
-    expect(r.diagnostics.filter((d) => d.code === 'network.forbidden')).toHaveLength(3);
+    expect(r.diagnostics.filter((d) => d.code === 'network.forbidden')).toHaveLength(4);
   });
 
   it('passes the example game', async () => {
@@ -43,6 +50,28 @@ describe('check', () => {
   it('fails a missing directory with a structured diagnostic', async () => {
     const r = await check(path('./fixtures/nope'));
     expect(r.diagnostics[0]?.code).toBe('export.missing');
+  });
+});
+
+describe('initial size estimate', () => {
+  it('follows HTML resources and static imports, not dynamic ones', async () => {
+    const r = await check(broken, ['web']);
+    const { listFiles } = await import('@kadrum/cli');
+    const files = await listFiles(broken);
+    const size = (p: string) => files.find((f) => f.path === p)!.size;
+    const expected = ['index.html', 'style.css', 'main.js', 'mod.js', 'lib/present.js', 'worker.js', 'assets/logo.png', 'assets/bg.png'].reduce((n, p) => n + size(p), 0);
+    expect(r.size.initialEstimate).toBe(expected);
+  });
+});
+
+describe('serve', () => {
+  it('mounts under a sub-path so root-absolute URLs 404 like they do on portals', async () => {
+    const { serve } = await import('@kadrum/cli');
+    const s = await serve(example, 0, {}, '/game/');
+    expect(s.url).toMatch(/\/game\/$/);
+    expect((await fetch(`${s.url}index.html`)).status).toBe(200);
+    expect((await fetch(new URL('/index.html', s.url))).status).toBe(404);
+    await s.close();
   });
 });
 

@@ -14,7 +14,6 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm test
       - run: npx playwright-core install --with-deps chromium
+      - run: pnpm verify
       - run: node packages/cli/dist/bin.js check examples/canvas-game --run --profile kadrum,poki,crazygames,gamesnacks

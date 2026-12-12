@@ -16,7 +16,8 @@ The test: **the same unchanged build runs standalone, inside Kadrum's host, and 
 | [`packages/sessions`](packages/sessions) | Session descriptors, renewable leases, fetch handler, `sessions` capability |
 | [`packages/directory`](packages/directory) | Creation directory: URLs and builds, releases, launch health, funnel metrics |
 | [`skills/kadrum`](skills/kadrum) | Agent skill: entry, 4 task recipes, engine notes |
-| [`eval/`](eval) | 6 games × 4 conditions × 3 attempts pilot |
+| [`eval/`](eval) | 6 games × 4 conditions × 3 attempts pilot, plus the [baseline](eval/baseline.md) on unmodified games |
+| [`e2e/`](e2e) | Browser end-to-end tests |
 | [`examples/canvas-game`](examples/canvas-game) | Reference game, no build step |
 | [`docs/strategy.md`](docs/strategy.md) | Why, competitors, sources |
 
@@ -25,7 +26,9 @@ The test: **the same unchanged build runs standalone, inside Kadrum's host, and 
 ```sh
 pnpm install && pnpm build        # build fails if the SDK exceeds 10 KiB gzip
 pnpm test                         # unit + conformance (both hosts)
-pnpm verify                       # build + test + check the example
+pnpm verify                       # build + unit + e2e + check the example
+pnpm e2e                          # browser tests: both hosts, standalone, directory funnel, sessions, checker
+pnpm bench                        # SDK startup overhead, paired runs
 pnpm demo                         # same build in @kadrum/host and the independent host
 ```
 
@@ -57,8 +60,8 @@ if ((await k.attached) && k.has('storage')) await k.call('storage', 'get', 'best
 | # | Piece | State |
 |---|---|---|
 | 1 | Versioned manifest + host protocol, conformance fixtures | Draft 1, fixtures pass on two hosts |
-| 2 | Reference SDK + host, standalone-first | Done; startup overhead not yet measured |
-| 3 | Agent skill + `inspect`/`check` | Done; pilot not yet run |
+| 2 | Reference SDK + host, standalone-first | Done; startup overhead 4.7 ms p50 / 37.7 ms p95 ([spec](spec/README.md#budgets)) |
+| 3 | Agent skill + `inspect`/`check` | Done; checker validated on 5 real games ([baseline](eval/baseline.md)); agent pilot not yet run |
 | 4 | Directory (URLs + builds, defined analytics) | Local server, JSON storage |
 | 5 | Verse publishing | Wraps `verse deploy`; resolution waits on Verse docs |
 | 6 | Session discovery | Spec + registry; no gameplay transport |

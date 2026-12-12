@@ -42,11 +42,16 @@ export interface Served {
   close(): Promise<void>;
 }
 
-/** Static file server with correct MIME types. No directory listings, no SPA fallback: a 404 stays a 404. */
-export function serve(root: string, port = 0, headers: Record<string, string> = {}): Promise<Served> {
+/**
+ * Static file server with correct MIME types. No directory listings, no SPA fallback: a 404 stays a 404.
+ * `prefix` mounts the folder under a sub-path (e.g. "/game/"), the way portals and directories serve builds.
+ */
+export function serve(root: string, port = 0, headers: Record<string, string> = {}, prefix = '/'): Promise<Served> {
   const base = normalize(root);
   const server = createServer(async (req, res) => {
-    const path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+    const full = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+    if (!full.startsWith(prefix)) return void res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
+    const path = '/' + full.slice(prefix.length);
     let file = normalize(join(base, path));
     if (file !== base && !file.startsWith(base + sep)) return void res.writeHead(403).end();
     const s = await stat(file).catch(() => null);
@@ -64,7 +69,7 @@ export function serve(root: string, port = 0, headers: Record<string, string> = 
   return new Promise((resolve) => {
     server.listen(port, '127.0.0.1', () => {
       const { port: p } = server.address() as AddressInfo;
-      resolve({ url: `http://127.0.0.1:${p}/`, server, close: () => new Promise((r) => server.close(() => r())) });
+      resolve({ url: `http://127.0.0.1:${p}${prefix}`, server, close: () => new Promise((r) => server.close(() => r())) });
     });
   });
 }

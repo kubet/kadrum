@@ -1,0 +1,9 @@
+{
+  "kadrum": 1,
+  "id": "e2e.mp",
+  "name": "Sessions fixture",
+  "version": "1",
+  "entry": "index.html",
+  "capabilities": { "required": ["sessions"] },
+  "multiplayer": { "compat": "1" }
+}

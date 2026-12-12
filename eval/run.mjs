@@ -3,6 +3,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -16,12 +17,15 @@ if (!existsSync(cli) || !existsSync(sdk)) throw new Error('Run `pnpm build` firs
 const out = join(root, 'eval/results', `${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`);
 mkdirSync(join(root, 'eval/results'), { recursive: true });
 const [onlyGame, onlyCond] = (o.only ?? '').split(':');
+// Outside this repo, so agents cannot read Kadrum's own files (skills/, CLAUDE.md, package.json) by walking up.
+const scratch = process.env.KADRUM_EVAL_DIR ?? join(tmpdir(), 'kadrum-eval');
+if (resolve(scratch).startsWith(root)) throw new Error('KADRUM_EVAL_DIR must be outside the Kadrum repo.');
 
 const sh = (cmd, cwd) => spawnSync('sh', ['-c', cmd], { cwd, encoding: 'utf8', maxBuffer: 64e6 });
 const hash = (p) => (existsSync(p) ? createHash('sha256').update(readFileSync(p)).digest('hex') : null);
 
 function checkout(game) {
-  const cache = join(root, 'eval/cache', game.id);
+  const cache = join(scratch, 'cache', game.id);
   if (!existsSync(cache)) sh(`git clone --quiet ${game.repo} ${cache}`, root);
   return cache;
 }
@@ -52,7 +56,7 @@ for (const game of cfg.games) {
         console.log(run);
         continue;
       }
-      const repo = join(root, 'eval/work', run);
+      const repo = join(scratch, 'work', run);
       rmSync(repo, { recursive: true, force: true });
       sh(`git clone --quiet --no-checkout ${checkout(game)} ${repo} && git -C ${repo} checkout --quiet ${game.commit}`, root);
       const cwd = join(repo, game.dir);

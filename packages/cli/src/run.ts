@@ -71,10 +71,17 @@ mount(document.body, {
 function watch(page: Page, origin: string, add: (d: Diagnostic) => void, prefix: string) {
   page.on('pageerror', (e) => add({ code: 'runtime.error', severity: 'error', message: `${prefix}: uncaught ${e.message}`, evidence: e.stack?.split('\n')[1]?.trim() ?? '' }));
   page.on('console', (m) => {
-    if (m.type() === 'error') add({ code: 'runtime.console-error', severity: 'warning', message: `${prefix}: ${m.text()}` });
+    // Resource failures are reported with their URL by the request handlers below.
+    if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) {
+      add({ code: 'runtime.console-error', severity: 'warning', message: `${prefix}: ${m.text()}` });
+    }
   });
   page.on('requestfailed', (r) => {
-    if (r.url().startsWith(origin)) add({ code: 'runtime.request-failed', severity: 'error', message: `${prefix}: ${r.url().slice(origin.length - 1)} failed (${r.failure()?.errorText})` });
+    const error = r.failure()?.errorText ?? 'failed';
+    if (error === 'net::ERR_ABORTED') return; // follows a 4xx already reported, or a cancelled load
+    const url = r.url();
+    if (url.startsWith(origin)) add({ code: 'runtime.request-failed', severity: 'error', message: `${prefix}: ${url.slice(origin.length - 1)} failed (${error}).` });
+    else if (/^https?:/.test(url)) add({ code: 'runtime.external-failed', severity: 'warning', message: `${prefix}: ${url} failed (${error}).`, fix: 'Bundle the resource or fix the external URL.' });
   });
   page.on('response', async (r) => {
     const url = r.url();
@@ -104,7 +111,8 @@ export async function run(options: RunOptions): Promise<RunResult> {
     diagnostics.push(d);
   };
 
-  const local = options.url ? null : await serve(options.dir!);
+  // Served under a sub-path, as portals and the directory do, so root-absolute URLs fail here too.
+  const local = options.url ? null : await serve(options.dir!, 0, {}, '/kadrum-check/');
   const gameUrl = options.url ?? new URL(options.entry ?? 'index.html', local!.url).href;
   const origin = new URL(gameUrl).origin + '/';
   const host = await harness(gameUrl);

@@ -100,7 +100,13 @@ async function main(): Promise<number> {
       const ms = (v: number | null) => (v === null ? 'unknown' : `${Math.round(v)} ms`);
       if (rt) print(`embedded: hello ${ms(rt.embedded.hello)}, ready ${ms(rt.embedded.ready)} · standalone load ${ms(rt.standalone.load)}`);
       print('');
-      for (const d of diagnostics) print(format(d) + '\n');
+      // Group repeats of one code in one file: show two, count the rest. --json keeps everything.
+      const groups = new Map<string, Diagnostic[]>();
+      for (const d of diagnostics) groups.set(`${d.code}\0${d.file ?? ''}\0${d.profile ?? ''}`, [...(groups.get(`${d.code}\0${d.file ?? ''}\0${d.profile ?? ''}`) ?? []), d]);
+      for (const g of groups.values()) {
+        for (const d of g.slice(0, 2)) print(format(d) + '\n');
+        if (g.length > 2) print(`        … ${g.length - 2} more ${g[0]!.code} in ${g[0]!.file ?? 'this build'} (see --json)\n`);
+      }
       print(`${ok ? 'PASS' : 'FAIL'}  ${summary(diagnostics)}  [profile: ${profiles.join(', ')}]`);
       return ok ? 0 : 1;
     }

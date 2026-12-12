@@ -8,7 +8,9 @@ Run `kadrum check <export> --run --json`. Each diagnostic has `code`, `file`, `l
 | `path.case-mismatch` | `Hero.png` vs `hero.png` | Rename the file or the reference |
 | `path.root-absolute` | `/assets/x.png`, Vite `base: '/'` | Relative paths; see engines/vite.md |
 | `asset.missing` (JS) | Path built at runtime or file not copied | Confirm with `--run`; if `runtime.http-status` shows the 404, make the build copy it |
-| `path.outside-export` | `../shared/x.js` | Bundle it or copy it in |
+| `path.outside-export` | `../shared/x.js`, engine imported from the repo's `dist/` | Copy it into the export (keep the original), or bundle it |
+| `module.bare-specifier` | Unbundled source shipped (`import 'three'`) | Ship the bundler's output, or add an import map |
+| `network.insecure` | `http://` font/CDN | Switch to `https://` or bundle it |
 | `runtime.mime` | Server sends HTML/octet-stream for `.wasm`/`.js` (often a 404 fallback page) | Fix server config or the path |
 | `server.precompressed` | Unity Brotli/Gzip build | engines/unity.md |
 | `runtime.embed-blocked` | `X-Frame-Options` / `frame-ancestors` | Allow the host origin |

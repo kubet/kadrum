@@ -11,6 +11,8 @@ export interface Ref {
   evidence: string;
   /** True for references that open a network connection from script (fetch, WebSocket, ws:// literals). */
   network?: boolean;
+  /** True for ES module specifiers and worker scripts: resolved against the importing file, never by basename. */
+  module?: boolean;
 }
 
 const ASSET_EXT =
@@ -18,13 +20,17 @@ const ASSET_EXT =
   'ttf|otf|woff2?|atlas|fnt|xml|pck|data|unityweb|txt|csv|tmx|tsx|tsj|ldtk|frag|vert|glsl';
 
 const HTML_TAG = /<(script|link|img|audio|video|source|track|iframe|embed|object|input|image|use)\b([^>]*)>/gi;
-const HTML_ATTR = /\b(src|href|data|poster|xlink:href)\s*=\s*(["'])(.*?)\2/gi;
+const HTML_ATTR = /\b(src|href|data|poster|xlink:href)\s*=\s*(?:(["'])(.*?)\2|([^\s"'=<>`]+))/gi;
 const INLINE_SCRIPT = /<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi;
 const CSS_URL = /url\(\s*(["']?)([^"')]+?)\1\s*\)/g;
 const CSS_IMPORT = /@import\s+(["'])([^"']+)\1/g;
 const JS_ASSET = new RegExp(`(["'\`])([^"'\`\\s\\\\$<>{}()|*]{1,256}\\.(?:${ASSET_EXT}))(?:[?#][^"'\`\\s]*)?\\1`, 'gi');
 const JS_NET_CALL = /\b(?:fetch|WebSocket|EventSource|importScripts|import)\s*\(\s*(["'`])((?:https?|wss?):\/\/[^"'`\s]+)\1/g;
 const JS_WS = /(["'`])(wss?:\/\/[^"'`\s]+)\1/g;
+// import x from '…' · export … from '…' · import '…' · import('…') · new Worker('…') · new URL('…', import.meta.url)
+const JS_MODULE =
+  /(?<![\w$.'"`])(?:(?:import|export)\b[\w\s{},*$]*?\bfrom\s*|import\s*\(?\s*|new\s+(?:Shared)?Worker\s*\(\s*|new\s+URL\s*\(\s*(?=["'`][^"'`]+["'`]\s*,\s*import\.meta\.url))(["'`])([^"'`\s(){}[\];,=<>]+)\1/g;
+const IMPORT_MAP = /<script\b[^>]*\btype\s*=\s*["']?importmap/i;
 const IGNORED_LINK_REL = /\brel\s*=\s*["']?(?:canonical|alternate|author|license|help|search)\b/i;
 
 const lineAt = (text: string, index: number) => {
@@ -38,9 +44,9 @@ const excerpt = (text: string, index: number, length: number) =>
 
 export function extractRefs(file: string, text: string, kind: RefKind): Ref[] {
   const refs: Ref[] = [];
-  const push = (raw: string, index: number, length: number, k: RefKind, network?: boolean) => {
+  const push = (raw: string, index: number, length: number, k: RefKind, flag?: 'network' | 'module') => {
     const ref: Ref = { file, line: lineAt(text, index), kind: k, raw, evidence: excerpt(text, index, length) };
-    if (network) ref.network = true;
+    if (flag) ref[flag] = true;
     refs.push(ref);
   };
 
@@ -51,15 +57,18 @@ export function extractRefs(file: string, text: string, kind: RefKind): Ref[] {
   };
   const scanJs = (offset: number, js: string) => {
     for (const m of js.matchAll(JS_ASSET)) push(m[2]!, offset + m.index, m[0].length, 'js');
-    for (const m of js.matchAll(JS_NET_CALL)) push(m[2]!, offset + m.index, m[0].length, 'js', true);
-    for (const m of js.matchAll(JS_WS)) push(m[2]!, offset + m.index, m[0].length, 'js', true);
+    for (const m of js.matchAll(JS_NET_CALL)) push(m[2]!, offset + m.index, m[0].length, 'js', 'network');
+    for (const m of js.matchAll(JS_WS)) push(m[2]!, offset + m.index, m[0].length, 'js', 'network');
+    for (const m of js.matchAll(JS_MODULE)) {
+      if (!/^(?:https?|wss?):/.test(m[2]!)) push(m[2]!, offset + m.index, m[0].length, 'js', 'module');
+    }
   };
 
   if (kind === 'html') {
     for (const tag of text.matchAll(HTML_TAG)) {
       const [whole, name, attrs] = tag as unknown as [string, string, string];
       if (name.toLowerCase() === 'link' && IGNORED_LINK_REL.test(attrs)) continue;
-      for (const a of attrs.matchAll(HTML_ATTR)) push(a[3]!, tag.index, whole.length, 'html');
+      for (const a of attrs.matchAll(HTML_ATTR)) push((a[3] ?? a[4])!, tag.index, whole.length, 'html');
     }
     scanCss(0, text);
     for (const s of text.matchAll(INLINE_SCRIPT)) scanJs(s.index + s[0].indexOf(s[1]!), s[1]!);
@@ -70,6 +79,14 @@ export function extractRefs(file: string, text: string, kind: RefKind): Ref[] {
   }
   return refs;
 }
+
+export const hasImportMap = (html: string) => IMPORT_MAP.test(html);
+
+/** A module specifier that is not a URL or path: only resolvable through an import map. */
+export const isBareSpecifier = (s: string) => !/^(?:\.{0,2}\/|[a-z][a-z0-9+.-]*:)/i.test(s);
+
+/** npm-style package specifier: `three`, `@scope/pkg`, `pkg/sub/path.js`. */
+export const isPackageName = (s: string) => /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(?:\/[\w.@-]+)*$/i.test(s);
 
 export type Target =
   | { type: 'ignore' }

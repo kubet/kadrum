@@ -3,7 +3,7 @@ import { join, posix } from 'node:path';
 import { digest, formatBytes, listFiles, type ExportFile } from './files.js';
 import { MANIFEST_FILE, validateManifest, type Manifest } from './manifest.js';
 import { PROFILES, type Profile } from './profiles.js';
-import { classify, extractRefs, type Ref, type RefKind } from './refs.js';
+import { classify, extractRefs, hasImportMap, isBareSpecifier, isPackageName, type Ref, type RefKind } from './refs.js';
 
 export type Severity = 'error' | 'warning' | 'info';
 
@@ -128,20 +128,48 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
   const inside = (p: string) => !p.startsWith('../') && p !== '..';
   const seen = new Set<string>();
   const external: Ref[] = [];
-  const initial = new Set<string>(byPath.has(entry) ? [entry] : []);
+  const importMap = [...texts].some(([p, t]) => kindOf(p) === 'html' && hasImportMap(t));
+  // Load graph for the initial-download estimate: HTML resources and static imports.
+  const edges = new Map<string, string[]>();
+  const edge = (from: string, to: string) => edges.set(from, [...(edges.get(from) ?? []), to]);
 
   for (const ref of refs) {
     const key = `${ref.file}\0${ref.raw}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const t = classify(ref.raw);
-    if (t.type === 'ignore') continue;
-    if (t.type === 'external') {
-      if (ref.kind !== 'js' || ref.network) external.push(ref);
+    const where = { file: ref.file, line: ref.line, evidence: ref.evidence };
+    const dynamicImport = ref.module && /^import\s*\(/.test(ref.evidence);
+
+    if (ref.module && isBareSpecifier(ref.raw)) {
+      // Dynamic bare imports are often guarded Node-only branches (Emscripten glue); only static ones are certain failures.
+      if (!importMap && !dynamicImport && isPackageName(ref.raw)) {
+        add({
+          code: 'module.bare-specifier',
+          severity: 'error',
+          ...where,
+          message: `Imports "${ref.raw}"; browsers cannot resolve bare module names without an import map.`,
+          fix: 'Ship the bundled build (Vite/esbuild output), or add an import map to the entry HTML.',
+        });
+      }
       continue;
     }
 
-    const where = { file: ref.file, line: ref.line, evidence: ref.evidence };
+    const t = classify(ref.raw);
+    if (t.type === 'ignore') continue;
+    if (t.type === 'external') {
+      if (ref.kind !== 'js' || ref.network || ref.module) external.push(ref);
+      if (/^(?:http|ws):\/\//i.test(t.url)) {
+        add({
+          code: 'network.insecure',
+          severity: 'warning',
+          ...where,
+          message: `${t.url} uses ${t.url.split(':')[0]}://; browsers block it as mixed content when the game is served over HTTPS.`,
+          fix: `Use ${t.url.startsWith('ws') ? 'wss' : 'https'}://, or bundle the resource.`,
+        });
+      }
+      continue;
+    }
+
     const fromFile = posix.normalize(posix.join(posix.dirname(ref.file), t.type === 'root' ? '/' : '', t.path));
     let candidates: string[];
     if (t.type === 'root') {
@@ -153,10 +181,11 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
         message: `"${ref.raw}" is root-absolute; it breaks when the game is served from a sub-path (portals, Kadrum, itch.io).`,
         fix: 'Use a relative path. Vite: set `base: "./"`. Webpack: `output.publicPath = "auto"`.',
       });
-    } else if (ref.kind === 'js') {
+    } else if (ref.kind === 'js' && !ref.module) {
       // fetch() resolves against the document, import.meta.url-style against the script.
       candidates = [posix.normalize(posix.join(entryDir, t.path)), fromFile];
     } else {
+      // HTML, CSS and module specifiers resolve against the file that contains them.
       candidates = [fromFile];
     }
 
@@ -166,7 +195,7 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
     }
     const hit = candidates.find((c) => byPath.has(c));
     if (hit) {
-      if (ref.kind === 'html' && ref.file === entry) initial.add(hit);
+      if (ref.kind !== 'js' || (ref.module && !dynamicImport)) edge(ref.file, hit);
       continue;
     }
     const caseHit = candidates.map((c) => byLower.get(c.toLowerCase())).find(Boolean);
@@ -180,21 +209,31 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
       });
       continue;
     }
-    // Bare file names in JS often go through a loader base path (Phaser setPath, etc.).
-    if (ref.kind === 'js' && !t.path.includes('/') && byBase.has(t.path)) continue;
+    const heuristic = ref.kind === 'js' && !ref.module;
+    // Bare file names in JS strings often go through a loader base path (Phaser setPath, etc.).
+    if (heuristic && !t.path.includes('/') && byBase.has(t.path)) continue;
     add({
       code: 'asset.missing',
-      severity: ref.kind === 'js' ? 'warning' : 'error',
+      severity: heuristic ? 'warning' : 'error',
       ...where,
-      message:
-        ref.kind === 'js'
-          ? `String "${ref.raw}" looks like an asset path, but no matching file is in the export.`
+      message: heuristic
+        ? `String "${ref.raw}" looks like an asset path, but no matching file is in the export.`
+        : ref.module
+          ? `Imports "${ref.raw}", which is not in the export.`
           : `"${ref.raw}" is referenced but not in the export.`,
-      fix:
-        ref.kind === 'js'
-          ? 'If this asset is loaded at runtime, make sure the build copies it. Ignore if the string is not a path.'
-          : 'Add the file to the export or fix the path.',
+      fix: heuristic
+        ? 'If this asset is loaded at runtime, make sure the build copies it. Ignore if the string is not a path.'
+        : 'Add the file to the export or fix the path.',
     });
+  }
+
+  const initial = new Set<string>();
+  const queue = byPath.has(entry) ? [entry] : [];
+  while (queue.length) {
+    const f = queue.pop()!;
+    if (initial.has(f)) continue;
+    initial.add(f);
+    queue.push(...(edges.get(f) ?? []));
   }
 
   // Pre-compressed builds

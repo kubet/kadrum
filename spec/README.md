@@ -33,12 +33,21 @@ Names are lowercase, dot-separated (`storage`, `verse.objects`). Defined so far:
 
 Hosts grant a capability only if they provide it. A game must handle every optional capability being absent.
 
-## Budgets (engineering targets, not measurements)
+## Budgets
 
 | Property | Target | Enforced by |
 |---|---|---|
 | Core SDK size | ≤ 10 KiB gzip -9 | `pnpm build` fails above it |
 | Mandatory backend requests from the SDK | 0 | No network code in `@kadrum/sdk` |
 | SDK callbacks required per frame | 0 | API has none |
-| Added startup vs. no integration | ≤ 50 ms p95 on a declared device profile | Not yet measured |
+| Added startup vs. no integration | ≤ 50 ms p95 on a declared device profile | `pnpm bench`: met, see below |
 | Service adapters | Loaded on first use | Lazy providers in `@kadrum/host` |
+
+Startup overhead, `pnpm bench` (40 paired runs per mode, example game with the SDK vs. the same game with inline no-ops; navigation start → game script evaluated; headless Chromium 159, macOS arm64, loopback, no cache):
+
+| Mode | Overhead p50 | Overhead p95 |
+|---|---:|---:|
+| Top-level | 4.7 ms | 37.7 ms |
+| Embedded in `@kadrum/host` | 2.3 ms | 16.3 ms |
+
+Includes the extra request for `kadrum.min.js`; bundling the SDK into the game removes it. One machine, loopback: not a mobile or network profile.
