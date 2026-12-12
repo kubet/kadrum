@@ -58,62 +58,54 @@ export function palette(id: string): { bg: string; fg: string; rgb: [number, num
   return { bg: hex(rgb), fg: '#ffffff', rgb };
 }
 
+/** Same play mark as the native PNG renderer, editable as the starter game's favicon. */
+export function placeholderSvg(bg: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="22" fill="${bg}"/>
+  <path d="M29 25L79 50L29 75Z" fill="white"/>
+</svg>\n`;
+}
+
 /**
  * Placeholder icon: a play mark on the game's colour. `maskable` fills the whole square and keeps the mark inside
  * the 40% safe zone; otherwise corners are rounded and transparent.
  */
 export function placeholderIcon(size: number, id: string, maskable: boolean): Buffer {
   const { rgb } = palette(id);
-  const px = new Uint8Array(size * size * 4);
-  const r = size * 0.22; // corner radius
-  const s = maskable ? 0.36 : 0.5; // mark size as a fraction of the icon
-  const cx = size / 2 + size * s * 0.08;
-  const cy = size / 2;
-  const half = (size * s) / 2;
-  // Triangle pointing right, centred.
-  const a = [cx - half, cy - half];
-  const b = [cx - half, cy + half];
-  const c = [cx + half, cy];
-  const edge = (p: number[], q: number[], x: number, y: number) => (q[0]! - p[0]!) * (y - p[1]!) - (q[1]! - p[1]!) * (x - p[0]!);
-  const inTri = (x: number, y: number) => {
-    const d1 = edge(a, b, x, y), d2 = edge(b, c, x, y), d3 = edge(c, a, x, y);
-    return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
-  };
-  const inRounded = (x: number, y: number) => {
-    const dx = Math.max(r - x, 0, x - (size - r));
-    const dy = Math.max(r - y, 0, y - (size - r));
-    return dx * dx + dy * dy <= r * r;
-  };
-  const SS = 4; // 4x4 supersampling
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      let bg = 0;
-      let fg = 0;
-      for (let i = 0; i < SS; i++) {
-        for (let j = 0; j < SS; j++) {
-          const sx = x + (i + 0.5) / SS;
-          const sy = y + (j + 0.5) / SS;
-          if (maskable || inRounded(sx, sy)) {
-            bg++;
-            if (inTri(sx, sy)) fg++;
-          }
-        }
+  const px = Buffer.alloc(size * size * 4, Buffer.from([...rgb, 255]));
+  // Only the corners need alpha. Mirror one quadrant; a one-pixel distance ramp smooths the edge.
+  if (!maskable) {
+    const r = size * 0.22;
+    for (let y = 0; y < r; y++) {
+      for (let x = 0; x < r; x++) {
+        const distance = Math.sqrt((r - x - 0.5) ** 2 + (r - y - 0.5) ** 2);
+        const alpha = Math.round(255 * Math.max(0, Math.min(1, r + 0.5 - distance)));
+        const top = y * size;
+        const bottom = (size - y - 1) * size;
+        px[(top + x) * 4 + 3] = px[(top + size - 1 - x) * 4 + 3] = alpha;
+        px[(bottom + x) * 4 + 3] = px[(bottom + size - 1 - x) * 4 + 3] = alpha;
       }
-      const n = SS * SS;
+    }
+  }
+  // The SVG occupies the inner 80% on maskable icons. Each scanline ends at a slope of ±1/2.
+  const width = size * (maskable ? 0.4 : 0.5);
+  const left = size / 2 - width * 0.42;
+  for (let y = 0; y < size; y++) {
+    const right = left + width - 2 * Math.abs(y + 0.5 - size / 2);
+    for (let x = Math.floor(left); x < right + 1; x++) {
+      const t = Math.max(0, Math.min(1, x + 1 - left, 0.5 + (right - x - 0.5) / Math.sqrt(5)));
       const o = (y * size + x) * 4;
-      const t = bg ? fg / bg : 0;
-      px[o] = Math.round(rgb[0] * (1 - t) + 255 * t);
-      px[o + 1] = Math.round(rgb[1] * (1 - t) + 255 * t);
-      px[o + 2] = Math.round(rgb[2] * (1 - t) + 255 * t);
-      px[o + 3] = Math.round((255 * bg) / n);
+      px[o] = Math.round(rgb[0] + (255 - rgb[0]) * t);
+      px[o + 1] = Math.round(rgb[1] + (255 - rgb[1]) * t);
+      px[o + 2] = Math.round(rgb[2] + (255 - rgb[2]) * t);
     }
   }
   return encodePng(size, size, px);
 }
 
-/** Rasterizes the game's own icon.svg with headless Chromium. Returns null when no browser is available. */
-async function rasterize(svg: string, jobs: { size: number; maskable: boolean; bg: string }[]): Promise<Buffer[] | null> {
-  const browser = await loadBrowser().catch(() => null);
+/** Missing icons may fall back to the play mark. An explicit refresh must render the requested artwork. */
+async function rasterize(svg: string, jobs: { size: number; maskable: boolean; bg: string }[], required: boolean): Promise<Buffer[] | null> {
+  const browser = await (required ? loadBrowser() : loadBrowser().catch(() => null));
   if (!browser) return null;
   try {
     const page = await browser.newPage();
@@ -121,7 +113,7 @@ async function rasterize(svg: string, jobs: { size: number; maskable: boolean; b
     const images = await page.evaluate<string[]>(`(async () => {
       const image = new Image();
       image.src = 'data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}';
-      await image.decode();
+      await image.decode().catch(() => { throw new Error('Cannot decode icon.svg. Check that it is a valid SVG image.'); });
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d');
       return ${JSON.stringify(jobs)}.map(({ size, maskable, bg }) => {
@@ -249,10 +241,10 @@ async function fileInfo(path: string) {
 }
 
 /**
- * Makes an export installable and offline-capable: web manifest and icons (only when missing), a service worker
- * precaching the entry folder except listing screenshots, and the head tags in the entry HTML. Idempotent.
+ * Adds missing install files and head tags; refreshes the offline cache for the entry folder except listing screenshots.
+ * Set `refreshIcons` to replace the standard PNGs from icon.svg. Otherwise existing icons are kept.
  */
-export async function makePwa(dir: string): Promise<PwaResult> {
+export async function makePwa(dir: string, { refreshIcons = false }: { refreshIcons?: boolean } = {}): Promise<PwaResult> {
   const written: string[] = [];
   const kept: string[] = [];
   const kadrumJson = (await readManifest(dir))?.manifest ?? {};
@@ -265,7 +257,7 @@ export async function makePwa(dir: string): Promise<PwaResult> {
   const rel = (p: string) => cache.prefix + p;
   const swPath = cache.worker;
 
-  // Validate every directory component and both overwrite targets before touching the export.
+  // Validate every directory component and overwrite target before touching the export.
   let root = dir;
   if (entryDir !== '.') {
     for (const part of entryDir.split('/')) {
@@ -273,17 +265,17 @@ export async function makePwa(dir: string): Promise<PwaResult> {
       if (!(await fileInfo(root))?.isDirectory()) throw new Error(`Entry "${entry}" is missing or outside the export.`);
     }
   }
-  const exists = async (path: string) => {
+  const exists = async (path: string, overwrite = false) => {
     const info = await fileInfo(join(dir, path));
-    if (info && (!info.isFile() || (info.nlink > 1 && (path === entry || path === swPath)))) {
+    if (info && (!info.isFile() || (overwrite && info.nlink > 1))) {
       throw new Error(`${path} is not a safe regular file.`);
     }
     return !!info;
   };
-  if (!(await exists(entry))) throw new Error(`Entry "${entry}" not found in the export.`);
-  if (await exists(swPath)) {
-    const current = await readFile(join(dir, swPath), 'utf8');
-    if (!current.startsWith(SW_MARK)) throw new Error(`${swPath} exists and was not generated by kadrum; remove it or merge by hand.`);
+  if (!(await exists(entry, true))) throw new Error(`Entry "${entry}" not found in the export.`);
+  const worker = await exists(swPath, true) ? await readFile(join(dir, swPath), 'utf8') : null;
+  if (worker !== null && !worker.startsWith(SW_MARK)) {
+    throw new Error(`${swPath} exists and was not generated by kadrum; remove it or merge by hand.`);
   }
   const manifestPath = rel(WEB_MANIFEST);
   const hasManifest = await exists(manifestPath);
@@ -297,17 +289,24 @@ export async function makePwa(dir: string): Promise<PwaResult> {
     { file: 'icon-maskable-512.png', size: 512, maskable: true },
     { file: 'apple-touch-icon.png', size: 180, maskable: true },
   ];
-  const missing: typeof icons = [];
-  for (const i of icons) {
-    if (await exists(rel(i.file))) kept.push(rel(i.file));
-    else missing.push(i);
+  const pending = [];
+  for (const { file, size, maskable } of icons) {
+    const path = rel(file);
+    const present = await exists(path, refreshIcons);
+    if (present && !refreshIcons) kept.push(path);
+    else pending.push({ path, present, size, maskable });
   }
-  if (missing.length) {
+  if (pending.length) {
     const svgPath = rel('icon.svg');
-    const rendered = (await exists(svgPath)) ? await rasterize(await readFile(join(dir, svgPath), 'utf8'), missing.map((i) => ({ ...i, bg }))) : null;
-    for (const [n, i] of missing.entries()) {
-      await writeFile(join(dir, rel(i.file)), rendered?.[n] ?? placeholderIcon(i.size, id, i.maskable), { flag: 'wx' });
-      written.push(rel(i.file));
+    const svg = await exists(svgPath) ? await readFile(join(dir, svgPath), 'utf8') : null;
+    if (refreshIcons && svg === null) throw new Error(`--refresh-icons requires ${svgPath} next to the entry HTML.`);
+    // No browser for the built-in artwork. Render custom artwork completely before replacing any PNG.
+    const rendered = svg !== null && svg !== placeholderSvg(bg)
+      ? await rasterize(svg, pending.map(({ size, maskable }) => ({ size, maskable, bg })), refreshIcons)
+      : null;
+    for (const [n, { path, present, size, maskable }] of pending.entries()) {
+      await writeFile(join(dir, path), rendered?.[n] ?? placeholderIcon(size, id, maskable), { flag: present ? 'w' : 'wx' });
+      written.push(path);
     }
   }
 
@@ -351,8 +350,12 @@ export async function makePwa(dir: string): Promise<PwaResult> {
 
   // Service worker: always last, it lists every other file.
   const cached = (await listFiles(root)).filter((f) => cache.includes(rel(f.path)));
-  await writeFile(join(dir, swPath), serviceWorker(cached, cacheVersion(await digest(root, cached))));
-  written.push(swPath);
+  const next = serviceWorker(cached, cacheVersion(await digest(root, cached)));
+  if (worker === next) kept.push(swPath);
+  else {
+    await writeFile(join(dir, swPath), next);
+    written.push(swPath);
+  }
   return { written, kept, precached: { files: cached.length, bytes: cached.reduce((n, f) => n + f.size, 0) } };
 }
 

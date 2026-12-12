@@ -2,7 +2,7 @@ import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MANIFEST_FILE, slug, validateManifest } from './manifest.js';
-import { makePwa } from './pwa.js';
+import { makePwa, palette, placeholderSvg } from './pwa.js';
 
 export interface NewOptions {
   /** Manifest id. Default: from the name, else from the folder (its parent's for public/, src/ and the like). */
@@ -43,6 +43,7 @@ export async function create(dir: string, options: NewOptions = {}): Promise<{ d
       : name;
     await writeFile(join(dir, file.name), text.replaceAll('{{id}}', id).replaceAll('{{name}}', () => title));
   }
+  await writeFile(join(dir, 'icon.svg'), placeholderSvg(palette(id).bg));
   await copyFile(SDK, join(dir, 'kadrum.min.js'));
   await makePwa(dir);
   return { dir, id, name, files: (await readdir(dir)).sort() };

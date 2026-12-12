@@ -2,7 +2,8 @@ import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { check, checkPwa, digest, encodePng, gameNames, intoHead, listFiles, makePwa } from '../src/index.js';
+import { check, checkPwa, decodePng, digest, encodePng, gameNames, intoHead, listFiles, makePwa } from '../src/index.js';
+import { palette, placeholderSvg } from '../src/pwa.js';
 
 const dirs: string[] = [];
 afterAll(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
@@ -74,6 +75,45 @@ describe('service worker precache', () => {
     const r = await check(dir, ['kadrum', 'pwa']);
     expect(r.diagnostics.map((d) => d.code)).toEqual(expect.arrayContaining(['manifest.parse', 'pwa.sw-stale']));
     expect(await stale(dir)).toBe(true);
+  });
+});
+
+describe('install icons', () => {
+  it('keeps hand-drawn sizes by default and replaces all four from the SVG on request', async () => {
+    const dir = await game();
+    const { bg, rgb } = palette('test.pwa');
+    await writeFile(join(dir, 'icon.svg'), placeholderSvg(bg));
+    const sizes = [
+      ['icon-192.png', 192, false], ['icon-512.png', 512, false],
+      ['icon-maskable-512.png', 512, true], ['apple-touch-icon.png', 180, true],
+    ] as const;
+    for (const [file] of sizes) await writeFile(join(dir, file), 'custom');
+    await makePwa(dir);
+    for (const [file] of sizes) expect(await readFile(join(dir, file), 'utf8')).toBe('custom');
+    await makePwa(dir, { refreshIcons: true });
+    for (const [file, size, maskable] of sizes) {
+      const { width, height, rgba } = decodePng(await readFile(join(dir, file)));
+      expect([width, height]).toEqual([size, size]);
+      expect(rgba[3]).toBe(maskable ? 255 : 0);
+      const row = size / 2 * size * 4;
+      expect([...rgba.subarray(row, row + 4)]).toEqual([...rgb, 255]);
+      const center = row + size / 2 * 4;
+      expect([...rgba.subarray(center, center + 4)]).toEqual([255, 255, 255, 255]);
+    }
+    expect(await stale(dir)).toBe(false);
+  });
+
+  it('leaves the export untouched when refresh has no source or would edit a hard-linked icon', async () => {
+    const dir = await game();
+    await writeFile(join(dir, 'icon-192.png'), 'custom');
+    const before = await digest(dir);
+    await expect(makePwa(dir, { refreshIcons: true })).rejects.toThrow(/icon\.svg/);
+    expect(await digest(dir)).toBe(before);
+    await writeFile(join(dir, 'icon.svg'), placeholderSvg(palette('test.pwa').bg));
+    await link(join(dir, 'game.js'), join(dir, 'apple-touch-icon.png'));
+    const linked = await digest(dir);
+    await expect(makePwa(dir, { refreshIcons: true })).rejects.toThrow(/apple-touch-icon/);
+    expect(await digest(dir)).toBe(linked);
   });
 });
 
@@ -190,7 +230,7 @@ describe('head tags', () => {
     ]));
     await makePwa(dir);
     expect(await checkPwa(dir, await listFiles(dir), 'index.html')).toEqual([]);
-    expect((await makePwa(dir)).written).toEqual(['sw.js']);
+    expect((await makePwa(dir)).written).toEqual([]);
   });
 
   it('never go before the doctype', () => {

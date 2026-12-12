@@ -17,6 +17,6 @@ Done means PASS with ready and gameplay-start in both hosts, installable yes, an
 - No network: no CDNs, web fonts, analytics or ads. Bundle every asset into this folder.
 - Touch and keyboard both work. Pause on `k.on('pause')` and when the page is hidden; silence on `k.on('mute')`.
 - Keep the first load small: compress images (WebP), audio (Opus/MP3), lazy-load what the first minute does not need.
-- `icon.svg` is the app icon; delete the `icon-*.png` and `apple-touch-icon.png` files and rerun `kadrum pwa .` after changing it.
+- After editing `icon.svg`, run `kadrum pwa . --refresh-icons` to replace all four install PNGs. Omit the flag to keep custom PNGs.
 
 More: `kadrum skill` prints the full guide.
