@@ -34,9 +34,11 @@ it('records one visit from listing impression to gameplay', async () => {
   await page.goto(d.url);
   await page.click('a.card[data-creation="kadrum.example.dodge"]');
   await page.click('[data-launch]');
-  const frame = page.frameLocator('iframe');
-  await frame.locator('canvas').click();
-  await page.waitForTimeout(500);
+  // The canvas exists before game.js runs; after the frame's load event the module has run and listens for input.
+  const game = await (await page.waitForSelector('iframe')).contentFrame();
+  await game!.waitForLoadState('load');
+  await game!.locator('canvas').click();
+  await page.waitForTimeout(1000);
   await page.goto(d.url); // pagehide flushes queued events
   await expect.poll(() => metrics(d.store.creations.get('kadrum.example.dodge')!, d.store.events).overall.stages['gameplay-start']).toBe(1);
 
