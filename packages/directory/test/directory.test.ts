@@ -1,15 +1,26 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { digest, encodePng, identity, pack, publishDirectory, verifyRelease } from '@kadrum/cli';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { addCreation, metrics, startDirectory } from '../src/index.js';
+import { addCreation, metrics, startDirectory, Store, type Creation, type Event } from '../src/index.js';
 
 const example = fileURLToPath(new URL('../../../examples/canvas-game', import.meta.url));
 
+// fetch normalizes traversal segments and won't send malformed request targets.
+function rawStatus(origin: string, path: string) {
+  const { promise, resolve, reject } = Promise.withResolvers<number>();
+  request(new URL(origin), { path }, (r) => {
+    r.resume();
+    resolve(r.statusCode!);
+  }).on('error', reject).end();
+  return promise;
+}
+
 /** A copy of the example game under another id, so its name is unclaimed. */
 async function gameCopy(id: string): Promise<string> {
-  const { cp, readFile, writeFile } = await import('node:fs/promises');
   const dir = await mkdtemp(join(tmpdir(), 'kadrum-game-'));
   await cp(example, dir, { recursive: true });
   const m = JSON.parse(await readFile(join(dir, 'kadrum.json'), 'utf8'));
@@ -19,8 +30,7 @@ async function gameCopy(id: string): Promise<string> {
 
 /** Signs the export with the key in `keyFile` and uploads it; `tamper` edits the record after signing. */
 async function upload(url: string, dir: string, keyFile: string, opts: { seq?: number; tamper?: (r: Record<string, unknown>) => void; headers?: Record<string, string> } = {}) {
-  const { pack, digest, identity } = await import('@kadrum/cli');
-  const m = JSON.parse(await (await import('node:fs/promises')).readFile(join(dir, 'kadrum.json'), 'utf8'));
+  const m = JSON.parse(await readFile(join(dir, 'kadrum.json'), 'utf8'));
   const signed = (await identity(keyFile)).sign({ name: m.id, seq: opts.seq ?? Date.now(), digest: await digest(dir), version: m.version });
   opts.tamper?.(signed.release as unknown as Record<string, unknown>);
   return fetch(`${url}api/releases`, {
@@ -43,6 +53,27 @@ afterAll(async () => {
   await d.close();
   await rm(data, { recursive: true, force: true });
   await rm(keys, { recursive: true, force: true });
+});
+
+it('keeps failed writes out of listings and preserves simultaneous saves across restart', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kadrum-store-'));
+  const first: Creation = { id: 'first', name: 'First', kind: 'url', creator: 'A', url: 'https://example.org', releases: [], input: [], createdAt: '2026-01-01' };
+  const second = { ...first, id: 'second' };
+  try {
+    const store = new Store(dir);
+    await store.load();
+    const file = join(dir, 'creations.json');
+    await mkdir(file);
+    await expect(store.save(first)).rejects.toThrow();
+    expect(store.creations.has(first.id)).toBe(false);
+    await rm(file, { recursive: true });
+    await Promise.all([store.save(first), store.save(second)]);
+    const reloaded = new Store(dir);
+    await reloaded.load();
+    expect([...reloaded.creations.values()]).toEqual([first, second]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 describe('directory', () => {
@@ -98,7 +129,6 @@ describe('directory', () => {
   });
 
   it('accepts a signed release uploaded as tar.gz; the key owns the name', async () => {
-    const { verifyRelease } = await import('@kadrum/cli');
     const game = await gameCopy('test.signed');
     const r = await upload(d.url, game, join(keys, 'a.pem'));
     expect(r.status).toBe(201);
@@ -124,13 +154,17 @@ describe('directory', () => {
     expect(await creator()).toBe('Ana');
     await upload(d.url, game, key, { seq: 3 });
     expect(await creator()).toBe('Ana');
+    expect((await upload(d.url, game, key, { seq: 2, headers: { 'x-kadrum-creator': 'Replay' } })).status).toBe(409);
+    const { owner, releases } = d.store.creations.get('test.creator')!;
+    const history = await (await fetch(`${d.url}api/names/@${owner}/test.creator`)).json();
+    expect(history.releases.map((s: unknown) => verifyRelease(s).seq)).toEqual([1, 2, 3]);
+    expect(new Set(releases.map((r) => r.digest)).size).toBe(1);
     expect((await upload(d.url, game, join(keys, 'other-creator.pem'), { seq: 4, headers: { 'x-kadrum-creator': 'Mallory' } })).status).toBe(403);
     expect(await creator()).toBe('Ana');
     await rm(game, { recursive: true, force: true });
   });
 
   it('serves the latest release at /<id>/ and every release at its digest', async () => {
-    const { writeFile, readFile } = await import('node:fs/promises');
     const game = await gameCopy('test.latest');
     const key = join(keys, 'latest.pem');
     const first = (await (await upload(d.url, game, key, { seq: 1 })).json()).creation.releases[0].digest;
@@ -144,32 +178,45 @@ describe('directory', () => {
     expect(await pinned.text()).not.toContain('<title>v2 ');
     const bare = await fetch(`${d.gameUrl}test.latest`, { redirect: 'manual' });
     expect([bare.status, bare.headers.get('location')]).toEqual([301, '/test.latest/']);
-    // Raw request: fetch would normalize the dots away before sending.
-    const { request } = await import('node:http');
-    const raw = (path: string) =>
-      new Promise<number>((resolve) => request(new URL(d.gameUrl), { path }, (r) => (r.resume(), resolve(r.statusCode!))).end());
-    expect([403, 404]).toContain(await raw('/test.latest/../../../../etc/passwd'));
-    expect([403, 404]).toContain(await raw('/test.latest/%2e%2e/%2e%2e/%2e%2e/etc/passwd'));
-    expect([403, 404]).toContain(await raw('/test.latest/..%2f..%2f..%2f..%2fetc%2fpasswd'));
+    expect([403, 404]).toContain(await rawStatus(d.gameUrl, '/test.latest/../../../../etc/passwd'));
+    expect([403, 404]).toContain(await rawStatus(d.gameUrl, '/test.latest/%2e%2e/%2e%2e/%2e%2e/etc/passwd'));
+    expect([403, 404]).toContain(await rawStatus(d.gameUrl, '/test.latest/..%2f..%2f..%2f..%2fetc%2fpasswd'));
     expect((await fetch(`${d.gameUrl}no.such.game/index.html`)).status).toBe(404);
     await rm(game, { recursive: true, force: true });
   });
 
+  it('accepts only one owner when two keys publish a free name together', async () => {
+    const a = await gameCopy('test.race');
+    const b = await gameCopy('test.race');
+    await writeFile(join(b, 'extra.txt'), 'different build');
+    const responses = await Promise.all([upload(d.url, a, join(keys, 'race-a.pem')), upload(d.url, b, join(keys, 'race-b.pem'))]);
+    expect(responses.filter((r) => r.status === 201)).toHaveLength(1);
+    expect([403, 409]).toContain(responses.find((r) => r.status !== 201)!.status);
+    const winner = (await responses.find((r) => r.status === 201)!.json()).creation;
+    expect(d.store.creations.get('test.race')!.owner).toBe(winner.owner);
+    await rm(a, { recursive: true, force: true });
+    await rm(b, { recursive: true, force: true });
+  });
+
   it('refuses unsigned, forged, mismatched, replayed and foreign releases', async () => {
-    const { pack } = await import('@kadrum/cli');
     const game = await gameCopy('test.owned');
     const owner = join(keys, 'owner.pem');
     expect((await upload(d.url, game, owner, { seq: 100 })).status).toBe(201);
+    const original = d.store.creations.get('test.owned')!.releases[0]!.signed!;
+    const forged = { ...original, release: { ...original.release, seq: 101 } };
+    expect((await fetch(`${d.url}api/creations`, { method: 'POST', body: JSON.stringify({ dir: game, signed: forged }) })).status).toBe(400);
+    expect((await fetch(`${d.url}api/creations`, { method: 'POST', body: JSON.stringify({ id: 'test.owned', url: d.url }) })).status).toBe(403);
     expect((await fetch(`${d.url}api/releases`, { method: 'POST', body: await pack(game) })).status).toBe(401);
     expect((await upload(d.url, game, owner, { tamper: (r) => (r.version = '9.9.9') })).status).toBe(401);
     expect((await upload(d.url, game, owner, { tamper: (r) => (r.digest = 'sha256:' + '0'.repeat(64)) })).status).toBe(401);
+    const mislabeled = (await identity(owner)).sign({ name: 'test.owned', seq: 101, digest: await digest(game), version: 'different' });
+    const wrongVersion = await fetch(`${d.url}api/releases`, { method: 'POST', headers: { 'x-kadrum-release': Buffer.from(JSON.stringify(mislabeled)).toString('base64url') }, body: await pack(game) });
+    expect([wrongVersion.status, (await wrongVersion.json()).error]).toEqual([400, expect.stringMatching(/version/)]);
     expect((await upload(d.url, game, owner, { seq: 100 })).status).toBe(409);
     expect((await upload(d.url, game, join(keys, 'intruder.pem'))).status).toBe(403);
     // Admin-added entries can't be claimed by a key.
     expect((await upload(d.url, example, join(keys, 'intruder.pem'))).status).toBe(403);
     // A signature over the right digest, but files that differ from it.
-    const { writeFile } = await import('node:fs/promises');
-    const { identity, digest } = await import('@kadrum/cli');
     const signed = (await identity(owner)).sign({ name: 'test.owned', seq: Date.now(), digest: await digest(game), version: '0.1.0' });
     await writeFile(join(game, 'extra.txt'), 'x');
     const swapped = await fetch(`${d.url}api/releases`, { method: 'POST', headers: { 'x-kadrum-release': Buffer.from(JSON.stringify(signed)).toString('base64url') }, body: await pack(game) });
@@ -195,6 +242,8 @@ describe('directory with an admin token', () => {
     const locked = await startDirectory({ dataDir: dir, adminToken: 'secret' });
     const keyFile = join(dir, 'key.pem');
     expect((await upload(locked.url, example, keyFile)).status).toBe(401);
+    await expect(publishDirectory(example, { url: locked.url, keyFile })).rejects.toThrow(/KADRUM_TOKEN/);
+    expect((await fetch(`${locked.url}api/creations`, { method: 'POST', body: JSON.stringify({ url: locked.url }) })).status).toBe(401);
     expect((await upload(locked.url, example, keyFile, { headers: { authorization: 'Bearer secret' } })).status).toBe(201);
     await locked.close();
     await rm(dir, { recursive: true, force: true });
@@ -221,7 +270,6 @@ describe('hostile input', () => {
   });
 
   it('rejects an upload that fails kadrum check, and stores nothing', async () => {
-    const { mkdir, writeFile, readdir } = await import('node:fs/promises');
     const dir = await mkdtemp(join(tmpdir(), 'kadrum-bad-'));
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'kadrum.json'), JSON.stringify({ kadrum: 1, id: 'test.missing-entry', name: 'Missing', version: '1.0.0', entry: 'missing.html' }));
@@ -259,8 +307,6 @@ describe('store', () => {
 
   /** The example game under `id`, with listing fields and `shots` 16:9 PNGs under screenshots/. */
   async function listed(id: string, fields: Record<string, unknown>, shots = 0) {
-    const { mkdir, readFile, writeFile } = await import('node:fs/promises');
-    const { encodePng } = await import('@kadrum/cli');
     const game = await gameCopy(id);
     games.push(game);
     const screenshots = Array.from({ length: shots }, (_, i) => `screenshots/${i + 1}.png`);
@@ -356,7 +402,6 @@ describe('store', () => {
   });
 
   it('clears listing fields when a release drops them, and keeps every release in the history', async () => {
-    const { readFile, writeFile } = await import('node:fs/promises');
     const game = await listed('test.owned-listing', { name: 'Owned', description: 'First.', categories: ['card'] }, 1);
     const key = join(dir, 'owner.pem');
     expect((await upload(s.url, game, key, { seq: 1 })).status).toBe(201);
@@ -365,6 +410,7 @@ describe('store', () => {
     expect((await upload(s.url, game, key, { seq: 2 })).status).toBe(201);
     const c = s.store.creations.get('test.owned-listing')!;
     expect([c.description, c.categories, c.releases.at(-1)!.screenshots]).toEqual([undefined, undefined, undefined]);
+    expect([c.source, c.license, c.remixAllowed]).toEqual([undefined, undefined, undefined]);
     const page = (await html('c/test.owned-listing')).body;
     expect(page).not.toContain('data-shot');
     const versions = [...(page.match(/<section class="block game-releases"[\s\S]*?<\/section>/)?.[0] ?? '').matchAll(/<tr><td>([^<]+)/g)].map((x) => x[1]!.trim());

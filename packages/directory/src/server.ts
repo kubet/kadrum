@@ -34,36 +34,46 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replac
 
 /** Adds an exported build (as a new release if the id exists) or an external play URL. */
 export async function addCreation(store: Store, input: Record<string, unknown>): Promise<{ creation: Creation; diagnostics: unknown[] }> {
+  const signed = input.signed as SignedRelease | undefined;
+  if (signed) verifyRelease(signed);
+  return saveCreation(store, input, signed);
+}
+
+async function saveCreation(store: Store, input: Record<string, unknown>, signed?: SignedRelease) {
   const creator = String(input.creator ?? 'unknown');
   const now = new Date().toISOString();
 
   if (typeof input.dir === 'string') {
-    const signed = input.signed as SignedRelease | undefined;
-    const r = await check(input.dir, ['kadrum']);
-    if (!r.manifest) throw Object.assign(new Error('Export has no valid kadrum.json.'), { diagnostics: r.diagnostics });
+    const r = await check(input.dir);
+    if (!r.manifest || !r.digest) throw fail(400, 'Export has no valid kadrum.json.', r.diagnostics);
     const failed = r.diagnostics.filter((x) => x.severity === 'error');
     if (failed.length) {
-      throw Object.assign(new Error(`kadrum check found ${failed.length} error(s): ${failed.slice(0, 3).map((x) => x.code).join(', ')}.`), { diagnostics: r.diagnostics });
+      throw fail(400, `kadrum check found ${failed.length} error(s): ${failed.slice(0, 3).map((x) => x.code).join(', ')}.`, r.diagnostics);
     }
-    const m = r.manifest;
-    const d = r.digest ?? (await digest(input.dir));
+    const { manifest: m, digest: d } = r;
     const existing = store.creations.get(m.id);
     if (signed) {
       // Ownership is the key: the first signed release claims the name, later ones must come from the same key.
       const rel = signed.release;
       if (rel.name !== m.id) throw fail(400, `Signed name "${rel.name}" is not the manifest id "${m.id}".`);
       if (rel.digest !== d) throw fail(400, `Signed digest ${rel.digest} does not match the uploaded files (${d}).`);
+      if (rel.version !== m.version) throw fail(400, 'Signed version does not match the manifest version.');
       if (existing && existing.owner !== rel.key) throw fail(403, `"${m.id}" is owned by another key${existing.owner ? '' : ' (added by the directory admin)'}.`);
-      const last = Math.max(-1, ...(existing?.releases ?? []).map((x) => x.signed?.release.seq ?? -1));
+      const last = existing?.releases.at(-1)?.signed?.release.seq ?? -1;
       if (rel.seq <= last) throw fail(409, `seq ${rel.seq} is not newer than the last release (${last}): replay or rollback.`);
     } else if (existing?.owner) {
       throw fail(403, `"${m.id}" is owned by a publishing key; only a signed release can update it.`);
     }
-    if (!existing?.releases.some((x) => x.digest === d)) await store.storeBuild(input.dir, d);
-    const errors = r.diagnostics.filter((x) => x.severity === 'error').length;
+    const stored = existing?.releases.some((x) => x.digest === d);
+    if (!stored) {
+      await store.storeBuild(input.dir, d);
+      // A competing upload may have claimed or updated the name during the copy.
+      if (store.creations.get(m.id) !== existing) throw fail(409, `"${m.id}" changed during upload.`);
+    }
     const warnings = r.diagnostics.filter((x) => x.severity === 'warning').length;
     const creation: Creation = {
-      ...(existing ?? { createdAt: now, releases: [] }),
+      createdAt: existing?.createdAt ?? now,
+      releases: existing?.releases ?? [],
       id: m.id,
       name: m.name,
       // The owner's signed release may correct the display name; an unsigned one never changes it.
@@ -80,13 +90,11 @@ export async function addCreation(store: Store, input: Record<string, unknown>):
       ...(m.remix?.allowed !== undefined ? { remixAllowed: m.remix.allowed } : {}),
       ...(m.description ? { description: m.description } : {}),
       ...(m.categories ? { categories: m.categories } : {}),
-    } as Creation;
-    // Listing fields follow the latest manifest: a release without them clears them.
-    if (!m.description) delete creation.description;
-    if (!m.categories) delete creation.categories;
-    if (!creation.releases.some((x) => x.digest === d)) {
+    };
+    // Deduplicate files, not signatures: even a re-sign of the same digest advances seq.
+    if (signed || !stored) {
       const release = { digest: d, version: m.version, at: now, entry: m.entry, ...(m.screenshots?.length ? { screenshots: m.screenshots } : {}) };
-      creation.releases = [...creation.releases, { ...release, check: { ok: r.ok, errors, warnings }, ...(signed ? { signed } : {}) }];
+      creation.releases = [...creation.releases, { ...release, check: { ok: r.ok, errors: 0, warnings }, ...(signed ? { signed } : {}) }];
     }
     await store.save(creation);
     return { creation, diagnostics: r.diagnostics };
@@ -106,6 +114,9 @@ export async function addCreation(store: Store, input: Record<string, unknown>):
     ) {
       throw fail(400, `"categories" takes 1 to ${MAX_CATEGORIES} different values of: ${CATEGORIES.join(', ')}.`);
     }
+    const health = await probe(input.url);
+    const existing = store.creations.get(id);
+    if (existing?.owner) throw fail(403, `"${id}" is owned by a publishing key; only a signed release can update it.`);
     const creation: Creation = {
       id,
       name,
@@ -114,13 +125,13 @@ export async function addCreation(store: Store, input: Record<string, unknown>):
       url: input.url,
       input: Array.isArray(input.input) ? input.input.map(String) : [],
       releases: [],
-      createdAt: store.creations.get(id)?.createdAt ?? now,
+      createdAt: existing?.createdAt ?? now,
+      health,
       ...(typeof input.source === 'string' ? { source: input.source } : {}),
       ...(typeof input.license === 'string' ? { license: input.license } : {}),
       ...(typeof description === 'string' ? { description } : {}),
       ...(Array.isArray(categories) ? { categories: categories as string[] } : {}),
     };
-    creation.health = await probe(input.url);
     await store.save(creation);
     return { creation, diagnostics: [] };
   }
@@ -248,16 +259,19 @@ export async function startDirectory(options: DirectoryOptions) {
         const c = store.creations.get(decodeURIComponent(mm[1]!));
         return c ? send(res, 200, metrics(c, store.events)) : send(res, 404, { error: 'not_found' });
       }
+      if (req.method === 'POST' && (path === '/api/creations' || path === '/api/releases') &&
+          options.adminToken && req.headers.authorization !== `Bearer ${options.adminToken}`) {
+        return send(res, 401, { error: 'unauthorized' });
+      }
       if (req.method === 'POST' && path === '/api/creations') {
-        if (options.adminToken && req.headers.authorization !== `Bearer ${options.adminToken}`) return send(res, 401, { error: 'unauthorized' });
         try {
           return send(res, 201, await addCreation(store, JSON.parse((await readBody(req)).toString())));
         } catch (e) {
-          return send(res, 400, { error: (e as Error).message, diagnostics: (e as { diagnostics?: unknown }).diagnostics ?? [] });
+          const err = e as { status?: number; message: string; diagnostics?: unknown[] };
+          return send(res, err.status ?? 400, { error: err.message, diagnostics: err.diagnostics ?? [] });
         }
       }
       if (req.method === 'POST' && path === '/api/releases') {
-        if (options.adminToken && req.headers.authorization !== `Bearer ${options.adminToken}`) return send(res, 401, { error: 'unauthorized' });
         let signed: SignedRelease;
         try {
           signed = JSON.parse(Buffer.from(String(req.headers['x-kadrum-release'] ?? ''), 'base64url').toString());
@@ -273,7 +287,7 @@ export async function startDirectory(options: DirectoryOptions) {
           try {
             creator = decodeURIComponent(String(req.headers['x-kadrum-creator'] ?? 'unknown')).slice(0, 100);
           } catch {}
-          return send(res, 201, await addCreation(store, { dir: tmp, creator, signed }));
+          return send(res, 201, await saveCreation(store, { dir: tmp, creator }, signed));
         } catch (e) {
           const err = e as { status?: number; message: string; diagnostics?: unknown[] };
           return send(res, err.status ?? 400, { error: err.message, diagnostics: err.diagnostics ?? [] });

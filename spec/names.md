@@ -24,7 +24,7 @@ A signed release is `{"release": <record>, "sig": "<base64url>"}`.
 
 | Request | Result |
 |---|---|
-| `POST /api/releases`, body: export as tar.gz, header `x-kadrum-release: base64url(JSON signed release)` | 201 with the creation. 401 unsigned or bad signature; 400 when the signed name or digest does not match the files, or `kadrum check` fails; 403 when another key owns the name; 409 for an old `seq`. With an admin token configured, `Authorization: Bearer <token>` is also required. |
+| `POST /api/releases`, body: export as tar.gz, header `x-kadrum-release: base64url(JSON signed release)` | 201 with the creation. 401 unsigned or bad signature; 400 when the signed name, version or digest does not match the files, or `kadrum check` fails; 403 when another key owns the name; 409 for an old `seq` or a concurrent update. With an admin token configured, `Authorization: Bearer <token>` is also required. |
 | `GET /api/names/@<key>/<id>` | `{address, releases: [signed release, ...]}`: every record verifies on its own. |
 | `GET /@<key>/<id>` | Redirect to the game page. |
 

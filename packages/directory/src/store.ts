@@ -1,4 +1,4 @@
-import { appendFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 export type Device = 'desktop' | 'mobile' | 'tablet';
@@ -59,20 +59,44 @@ export interface Event {
 export class Store {
   creations = new Map<string, Creation>();
   events: Event[] = [];
+  private writing = Promise.resolve();
 
-  constructor(readonly dir: string) {}
+  constructor(readonly dir: string, private readonly onCreationsChanged?: () => void) {}
 
   async load() {
     await mkdir(join(this.dir, 'builds'), { recursive: true });
     const list: Creation[] = await readFile(join(this.dir, 'creations.json'), 'utf8').then(JSON.parse, () => []);
     this.creations = new Map(list.map((c) => [c.id, c]));
+    this.onCreationsChanged?.();
     const lines = await readFile(join(this.dir, 'events.jsonl'), 'utf8').catch(() => '');
     this.events = lines.split('\n').filter(Boolean).map((l) => JSON.parse(l));
   }
 
-  async save(c: Creation) {
-    this.creations.set(c.id, c);
-    await writeFile(join(this.dir, 'creations.json'), JSON.stringify([...this.creations.values()], null, 2));
+  save(c: Creation) {
+    // Serialize snapshots, not uploads. Never publish a new owner or invalidate a
+    // listing until the complete replacement file is on disk.
+    const previous = this.creations.get(c.id);
+    const write = this.writing.then(async () => {
+      if (this.creations.get(c.id) !== previous) {
+        throw Object.assign(new Error(`"${c.id}" changed during save.`), { status: 409 });
+      }
+      const list = [...this.creations.values()];
+      if (previous) list[list.indexOf(previous)] = c;
+      else list.push(c);
+      const file = join(this.dir, 'creations.json');
+      const temp = `${file}.${crypto.randomUUID()}.tmp`;
+      try {
+        await writeFile(temp, JSON.stringify(list, null, 2), { flag: 'wx' });
+        await rename(temp, file);
+      } catch (error) {
+        await rm(temp, { force: true });
+        throw error;
+      }
+      this.creations.set(c.id, c);
+      this.onCreationsChanged?.();
+    });
+    this.writing = write.catch(() => {});
+    return write;
   }
 
   async record(events: Event[]) {
