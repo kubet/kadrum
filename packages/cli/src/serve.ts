@@ -1,16 +1,19 @@
+import { once } from 'node:events';
+import { promisify } from 'node:util';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { extname, join, normalize, sep } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 
-export const MIME: Record<string, string> = {
+const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.htm': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
   '.wasm': 'application/wasm',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -47,9 +50,9 @@ export interface Served {
  * 403 for paths that escape `root`. `headers` override the default `cache-control: no-store`.
  */
 export async function sendFile(res: ServerResponse, root: string, path: string, headers: Record<string, string> = {}): Promise<void> {
-  const base = normalize(root);
-  let file = normalize(join(base, path));
-  if (file !== base && !file.startsWith(base + sep)) return void res.writeHead(403).end();
+  const base = resolve(root);
+  let file = join(base, path);
+  if (file !== base && !file.startsWith(base.endsWith(sep) ? base : base + sep)) return void res.writeHead(403).end();
   const s = await stat(file).catch(() => null);
   if (s?.isDirectory()) file = join(file, 'index.html');
   const f = s?.isDirectory() ? await stat(file).catch(() => null) : s;
@@ -60,6 +63,7 @@ export async function sendFile(res: ServerResponse, root: string, path: string, 
     'cache-control': 'no-store',
     ...headers,
   });
+  if (res.req.method === 'HEAD') return void res.end();
   createReadStream(file)
     .on('error', () => res.destroy())
     .pipe(res);
@@ -96,10 +100,12 @@ export function serve(root: string, port = 0, headers: Record<string, string> = 
       await sendFile(res, root, '/' + full.slice(prefix.length), headers);
     }),
   );
-  return new Promise((resolve) => {
-    server.listen(port, host, () => {
-      const { port: p } = server.address() as AddressInfo;
-      resolve({ url: `http://127.0.0.1:${p}${prefix}`, server, close: () => new Promise((r) => server.close(() => r())) });
-    });
-  });
+  return listen(server, port, host, prefix);
+}
+
+export async function listen(server: Server, port = 0, host = '127.0.0.1', prefix = '/'): Promise<Served> {
+  server.listen(port, host);
+  await once(server, 'listening');
+  const address = server.address() as AddressInfo;
+  return { url: `http://127.0.0.1:${address.port}${prefix}`, server, close: promisify(server.close.bind(server)) };
 }

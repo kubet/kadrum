@@ -5,7 +5,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from 'playwright-core';
+import { loadBrowser } from '../packages/cli/dist/browser.js';
 import { serve } from '../packages/cli/dist/serve.js';
 
 const RUNS = Number(process.argv[2] ?? 40);
@@ -35,12 +35,7 @@ const host = createServer((req, res) => {
 await new Promise((r) => host.listen(0, 'localhost', r));
 const hostUrl = `http://localhost:${host.address().port}/`;
 
-let browser;
-try {
-  browser = await chromium.launch();
-} catch {
-  browser = await chromium.launch({ channel: 'chrome' });
-}
+const browser = await loadBrowser();
 const context = await browser.newContext();
 await context.route('**/*', (route) => route.continue({ headers: { ...route.request().headers(), 'cache-control': 'no-cache' } }));
 

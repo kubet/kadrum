@@ -2,13 +2,13 @@ import type { Browser } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 // @ts-expect-error plain JS script
 import { startDemo } from '../scripts/demo.mjs';
-import { launch } from './browser.js';
+import { loadBrowser } from '../packages/cli/dist/browser.js';
 
 let browser: Browser;
 let demo: { url: string; gameUrl: string; close(): Promise<void> };
 
 beforeAll(async () => {
-  browser = await launch();
+  browser = await loadBrowser();
   demo = await startDemo();
 });
 afterAll(async () => {
