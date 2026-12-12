@@ -5,8 +5,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildArtwork } from './artwork.js';
 import { metrics } from './metrics.js';
 import { creationPage, listPage } from './pages.js';
+import { pwaAssets } from './pwa.js';
 import { STAGES, Store, type Creation, type Event } from './store.js';
 
 export interface DirectoryOptions {
@@ -116,8 +118,8 @@ const readBody = (req: IncomingMessage, limit = 1e6) =>
     req.on('error', reject);
   });
 
-const send = (res: ServerResponse, status: number, body: string | object, type = 'application/json') =>
-  res.writeHead(status, { 'content-type': type }).end(typeof body === 'string' ? body : JSON.stringify(body));
+const send = (res: ServerResponse, status: number, body: string | Buffer | object, type = 'application/json') =>
+  res.writeHead(status, { 'content-type': type }).end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 
 export async function startDirectory(options: DirectoryOptions) {
   const store = new Store(options.dataDir);
@@ -127,6 +129,8 @@ export async function startDirectory(options: DirectoryOptions) {
   const clientJs = await readFile(fileURLToPath(new URL('./client.bundle.js', import.meta.url))).catch(() => null);
   const games = await serve(join(options.dataDir, 'builds'), options.gamePort ?? 0, {}, '/', options.host);
   const gameOrigin = (options.gameOrigin ?? games.url).replace(/\/$/, '');
+  const assets = pwaAssets();
+  const artwork = buildArtwork(options.dataDir);
 
   const healthTimer = setInterval(async () => {
     for (const c of store.creations.values()) if (c.kind === 'url' && c.url) await store.save({ ...c, health: await probe(c.url) });
@@ -148,7 +152,8 @@ export async function startDirectory(options: DirectoryOptions) {
       }
       if (get && path === '/') {
         const list = [...store.creations.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-        return send(res, 200, listPage(list), 'text/html; charset=utf-8');
+        const cards = await Promise.all(list.map(async (creation) => ({ creation, icon: await artwork(creation, gameOrigin) })));
+        return send(res, 200, listPage(cards), 'text/html; charset=utf-8');
       }
       if (get && path.startsWith('/c/')) {
         let id: string;
@@ -161,11 +166,14 @@ export async function startDirectory(options: DirectoryOptions) {
         if (!c) return send(res, 404, 'not found', 'text/plain');
         const remixes = [...store.creations.values()].filter((x) => x.remixOf === c.id);
         const live = c.multiplayer ? registry.list({ game: c.id, compat: c.multiplayer }) : null;
-        return send(res, 200, creationPage(c, metrics(c, store.events), gameOrigin, remixes, live), 'text/html; charset=utf-8');
+        const icon = await artwork(c, gameOrigin);
+        return send(res, 200, creationPage(c, metrics(c, store.events), gameOrigin, remixes, live, icon), 'text/html; charset=utf-8');
       }
       if (get && path === '/assets/client.js') {
-        return clientJs ? send(res, 200, clientJs.toString(), 'text/javascript') : send(res, 503, '// run pnpm build', 'text/javascript');
+        return clientJs ? send(res, 200, clientJs, 'text/javascript') : send(res, 503, '// run pnpm build', 'text/javascript');
       }
+      const asset = get ? assets.get(path) : undefined;
+      if (asset) return send(res, 200, asset.body, asset.type);
       if (get && path === '/api/creations') return send(res, 200, [...store.creations.values()]);
       const mm = path.match(/^\/api\/creations\/([^/]+)\/metrics$/);
       if (get && mm) {
