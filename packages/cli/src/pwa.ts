@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { lstat, readFile, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
-import { deflateSync } from 'node:zlib';
+import { crc32, deflateSync } from 'node:zlib';
+import { loadBrowser } from './browser.js';
 import type { Diagnostic } from './check.js';
-import { digest, listFiles, type ExportFile } from './files.js';
-import { MANIFEST_FILE, type Manifest } from './manifest.js';
+import { compareFiles, digest, ExportReader, listFiles, type ExportFile } from './files.js';
+import { MANIFEST_FILE } from './manifest.js';
+import { readManifest } from './read-manifest.js';
+import { blankHtmlComments, blankJsComments, classify, INLINE_SCRIPT } from './refs.js';
 
 // PWA support: a game export that installs as an app and plays offline, from any sub-path.
 
@@ -14,23 +17,13 @@ const SW_MARK = '// kadrum pwa';
 
 // ---------- PNG icons (no dependencies) ----------
 
-const CRC = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-const crc32 = (buf: Buffer) => {
-  let c = 0xffffffff;
-  for (const b of buf) c = CRC[(c ^ b) & 0xff]! ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-};
 const chunk = (type: string, data: Buffer) => {
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length);
-  const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(body));
-  return Buffer.concat([len, body, crc]);
+  const out = Buffer.allocUnsafe(12 + data.length);
+  out.writeUInt32BE(data.length);
+  out.write(type, 4, 'ascii');
+  out.set(data, 8);
+  out.writeUInt32BE(crc32(out.subarray(4, -4)), out.length - 4);
+  return out;
 };
 
 /** Encodes RGBA pixels as PNG. */
@@ -120,28 +113,30 @@ export function placeholderIcon(size: number, id: string, maskable: boolean): Bu
 
 /** Rasterizes the game's own icon.svg with headless Chromium. Returns null when no browser is available. */
 async function rasterize(svg: string, jobs: { size: number; maskable: boolean; bg: string }[]): Promise<Buffer[] | null> {
-  let pw: typeof import('playwright-core');
-  try {
-    pw = await import('playwright-core');
-  } catch {
-    return null;
-  }
-  const browser = await pw.chromium.launch().catch(() => pw.chromium.launch({ channel: 'chrome' })).catch(() => null);
+  const browser = await loadBrowser().catch(() => null);
   if (!browser) return null;
   try {
     const page = await browser.newPage();
-    const out: Buffer[] = [];
-    const src = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
-    for (const { size, maskable, bg } of jobs) {
-      await page.setViewportSize({ width: size, height: size });
-      const inner = maskable ? Math.round(size * 0.8) : size;
-      await page.setContent(
-        `<style>html,body{margin:0;width:${size}px;height:${size}px;background:${maskable ? bg : 'transparent'};display:grid;place-items:center}</style><img src="${src}" width="${inner}" height="${inner}">`,
-      );
-      await page.waitForFunction('document.images[0] && document.images[0].complete');
-      out.push(await page.screenshot({ omitBackground: !maskable, type: 'png' }));
-    }
-    return out;
+    // Decode the source once. Render each native size without resizing and capturing a page.
+    const images = await page.evaluate<string[]>(`(async () => {
+      const image = new Image();
+      image.src = 'data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}';
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      return ${JSON.stringify(jobs)}.map(({ size, maskable, bg }) => {
+        canvas.width = canvas.height = size;
+        if (maskable) {
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, size, size);
+        }
+        const inner = maskable ? Math.round(size * 0.8) : size;
+        const inset = (size - inner) / 2;
+        ctx.drawImage(image, inset, inset, inner, inner);
+        return canvas.toDataURL().split(',')[1];
+      });
+    })()`);
+    return images.map((data) => Buffer.from(data, 'base64'));
   } finally {
     await browser.close();
   }
@@ -152,10 +147,11 @@ async function rasterize(svg: string, jobs: { size: number; maskable: boolean; b
  * (HTML may leave the head implicit). Never before the doctype: that would switch the page to quirks mode.
  */
 export function intoHead(html: string, tags: string): string {
-  const close = /<\/head\s*>/i.exec(html);
+  const markup = blankHtmlComments(html);
+  const close = /<\/head\s*>/i.exec(markup);
   if (close) return `${html.slice(0, close.index)}${tags}\n${html.slice(close.index)}`;
   for (const re of [/<head(?:\s[^>]*)?>/i, /<meta\s[^>]*charset[^>]*>/i, /<html(?:\s[^>]*)?>/i, /<!doctype[^>]*>/i]) {
-    const m = re.exec(html);
+    const m = re.exec(markup);
     if (m) {
       const at = m.index + m[0].length;
       return `${html.slice(0, at)}\n${tags}${html.slice(at)}`;
@@ -166,27 +162,26 @@ export function intoHead(html: string, tags: string): string {
 
 // ---------- Service worker ----------
 
-/**
- * Files under `root` (the entry's folder) that the service worker caches: all but the worker itself and the manifest's
- * store screenshots, which players never load.
- */
-export async function precacheFiles(dir: string, entryDir: string, files: ExportFile[]): Promise<ExportFile[]> {
-  const m = await readFile(join(dir, MANIFEST_FILE), 'utf8').then((t) => JSON.parse(t) as { screenshots?: unknown }, () => null);
-  const listed = Array.isArray(m?.screenshots) ? m.screenshots.filter((s): s is string => typeof s === 'string') : [];
-  const shots = new Set(listed.map((s) => posix.relative(entryDir, posix.normalize(s))));
-  return files.filter((f) => f.path !== SW_FILE && !shots.has(f.path));
+// Worker paths are relative to the entry folder; store screenshots use export-relative paths.
+export function precache(entryDir: string, screenshots: unknown) {
+  const prefix = entryDir === '.' ? '' : `${entryDir}/`;
+  const shots = new Set<string>();
+  if (Array.isArray(screenshots)) {
+    for (const path of screenshots) if (typeof path === 'string') shots.add(posix.normalize(path));
+  }
+  const worker = prefix + SW_FILE;
+  return { prefix, worker, includes: (path: string) => path.startsWith(prefix) && path !== worker && !shots.has(path) };
 }
 
-/** Digest of the precached files: changes whenever the worker's cache must change. */
-export async function precacheDigest(root: string, files: ExportFile[]): Promise<string> {
-  return (await digest(root, files.filter((f) => f.path !== SW_FILE))).slice('sha256:'.length, 'sha256:'.length + 16);
-}
+const cacheVersion = (digest: string) => digest.slice('sha256:'.length, 'sha256:'.length + 16);
+// A file name may contain a literal query delimiter, fragment marker or percent escape.
+const fileUrl = (path: string) => encodeURI(path).replace(/[?#]/g, encodeURIComponent);
 
 export function serviceWorker(files: ExportFile[], version: string): string {
-  const list = files.filter((f) => f.path !== SW_FILE).map((f) => f.path);
+  const list: string[] = [];
+  for (const f of files) if (f.path !== SW_FILE) list.push(fileUrl(f.path));
   return `${SW_MARK} ${version}: generated, do not edit. Regenerate after every build: \`kadrum pwa <export-dir>\`.
-// Precaches the whole export, serves it cache-first, and drops caches of older builds of this game (same scope only:
-// several games can share an origin).
+// Cache-first within this game's scope. Other games can share the same origin.
 const SCOPE = self.registration.scope;
 const PREFIX = 'kadrum:' + SCOPE + ':';
 const CACHE = PREFIX + '${version}';
@@ -195,7 +190,7 @@ const FILES = ${JSON.stringify(list)};
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE)
-      .then((c) => c.addAll(FILES.map((f) => new Request(new URL(f, SCOPE), { cache: 'reload' }))))
+      .then((c) => c.addAll(FILES.map((f) => new Request(new URL('./' + f, SCOPE), { cache: 'reload' }))))
       .then(() => self.skipWaiting()),
   );
 });
@@ -229,22 +224,71 @@ export interface PwaResult {
 }
 
 const REGISTER = `<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('${SW_FILE}'))</script>`;
+const REGISTRATION = /serviceWorker\s*\.\s*register\s*\(/;
+const VIEWPORT = /<meta\b[^>]*\sname\s*=\s*["']?viewport(?=["'\s/>])/i;
+const THEME = /<meta\b[^>]*\sname\s*=\s*["']?theme-color(?=["'\s/>])/i;
+const APPLE_ICON = /<link\b[^>]*\srel\s*=\s*["']?apple-touch-icon(?=["'\s/>])/i;
+const MANIFEST_LINK = /<link\b[^>]*\srel\s*=\s*["']?manifest(?=["'\s/>])[^>]*>/i;
+
+function registers(text: string, html: boolean): boolean {
+  if (!REGISTRATION.test(text)) return false;
+  if (!html) return REGISTRATION.test(blankJsComments(text));
+  for (const script of text.matchAll(INLINE_SCRIPT)) {
+    if (REGISTRATION.test(blankJsComments(script[1]!))) return true;
+  }
+  return false;
+}
+
+async function fileInfo(path: string) {
+  try {
+    return await lstat(path);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw e;
+  }
+}
 
 /**
  * Makes an export installable and offline-capable: web manifest and icons (only when missing), a service worker
- * precaching the export (always regenerated), and the head tags in the entry HTML. Idempotent.
+ * precaching the entry folder except listing screenshots, and the head tags in the entry HTML. Idempotent.
  */
 export async function makePwa(dir: string): Promise<PwaResult> {
   const written: string[] = [];
   const kept: string[] = [];
-  const exists = async (p: string) => !!(await stat(join(dir, p)).catch(() => null));
-  const kadrumJson = (await exists(MANIFEST_FILE)) ? (JSON.parse(await readFile(join(dir, MANIFEST_FILE), 'utf8')) as Partial<Manifest>) : {};
+  const kadrumJson = (await readManifest(dir))?.manifest ?? {};
   const id = kadrumJson.id ?? posix.basename(dir);
   const name = kadrumJson.name ?? id;
-  const entry = kadrumJson.entry ?? 'index.html';
+  const entry = posix.normalize(kadrumJson.entry ?? 'index.html');
+  const entryFile = posix.basename(entry);
   const entryDir = posix.dirname(entry);
+  const cache = precache(entryDir, kadrumJson.screenshots);
+  const rel = (p: string) => cache.prefix + p;
+  const swPath = cache.worker;
+
+  // Validate every directory component and both overwrite targets before touching the export.
+  let root = dir;
+  if (entryDir !== '.') {
+    for (const part of entryDir.split('/')) {
+      root = join(root, part);
+      if (!(await fileInfo(root))?.isDirectory()) throw new Error(`Entry "${entry}" is missing or outside the export.`);
+    }
+  }
+  const exists = async (path: string) => {
+    const info = await fileInfo(join(dir, path));
+    if (info && (!info.isFile() || (info.nlink > 1 && (path === entry || path === swPath)))) {
+      throw new Error(`${path} is not a safe regular file.`);
+    }
+    return !!info;
+  };
+  if (!(await exists(entry))) throw new Error(`Entry "${entry}" not found in the export.`);
+  if (await exists(swPath)) {
+    const current = await readFile(join(dir, swPath), 'utf8');
+    if (!current.startsWith(SW_MARK)) throw new Error(`${swPath} exists and was not generated by kadrum; remove it or merge by hand.`);
+  }
+  const manifestPath = rel(WEB_MANIFEST);
+  const hasManifest = await exists(manifestPath);
+  const html = await readFile(join(dir, entry), 'utf8');
   const { bg } = palette(id);
-  const rel = (p: string) => (entryDir === '.' ? p : posix.join(entryDir, p));
 
   // Icons
   const icons = [
@@ -262,25 +306,24 @@ export async function makePwa(dir: string): Promise<PwaResult> {
     const svgPath = rel('icon.svg');
     const rendered = (await exists(svgPath)) ? await rasterize(await readFile(join(dir, svgPath), 'utf8'), missing.map((i) => ({ ...i, bg }))) : null;
     for (const [n, i] of missing.entries()) {
-      await writeFile(join(dir, rel(i.file)), rendered?.[n] ?? placeholderIcon(i.size, id, i.maskable));
+      await writeFile(join(dir, rel(i.file)), rendered?.[n] ?? placeholderIcon(i.size, id, i.maskable), { flag: 'wx' });
       written.push(rel(i.file));
     }
   }
 
   // Web manifest
-  const manifestPath = rel(WEB_MANIFEST);
-  if (await exists(manifestPath)) kept.push(manifestPath);
+  if (hasManifest) kept.push(manifestPath);
   else {
     const orientation = kadrumJson.presentation?.orientation;
     const web = {
       id: './',
       name,
       short_name: name.length > 12 ? name.split(/\s+/)[0]!.slice(0, 12) : name,
-      start_url: './',
+      start_url: entryFile === 'index.html' ? './' : `./${fileUrl(entryFile)}`,
       scope: './',
       display: 'fullscreen',
       display_override: ['fullscreen', 'standalone'],
-      ...(orientation && orientation !== 'any' ? { orientation } : {}),
+      ...(orientation === 'portrait' || orientation === 'landscape' ? { orientation } : {}),
       background_color: '#000000',
       theme_color: bg,
       icons: [
@@ -289,37 +332,26 @@ export async function makePwa(dir: string): Promise<PwaResult> {
         { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
       ],
     };
-    await writeFile(join(dir, manifestPath), JSON.stringify(web, null, 2) + '\n');
+    await writeFile(join(dir, manifestPath), JSON.stringify(web, null, 2) + '\n', { flag: 'wx' });
     written.push(manifestPath);
   }
 
   // Entry HTML head tags + registration
-  if (await exists(entry)) {
-    let html = await readFile(join(dir, entry), 'utf8');
-    const before = html;
-    const head: string[] = [];
-    if (!/<meta[^>]+name=["']?viewport/i.test(html)) head.push('<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">');
-    if (!/<link[^>]+rel=["']?manifest/i.test(html)) head.push(`<link rel="manifest" href="${WEB_MANIFEST}">`);
-    if (!/<meta[^>]+name=["']?theme-color/i.test(html)) head.push(`<meta name="theme-color" content="${bg}">`);
-    if (!/<link[^>]+rel=["']?apple-touch-icon/i.test(html)) head.push('<link rel="apple-touch-icon" href="apple-touch-icon.png">');
-    if (!/serviceWorker\s*\.\s*register\s*\(/.test(html)) head.push(REGISTER);
-    if (head.length) {
-      const tags = head.join('\n');
-      html = intoHead(html, tags);
-      await writeFile(join(dir, entry), html);
-      if (html !== before) written.push(entry);
-    }
+  const head: string[] = [];
+  const markup = blankHtmlComments(html);
+  if (!VIEWPORT.test(markup)) head.push('<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">');
+  if (!MANIFEST_LINK.test(markup)) head.push(`<link rel="manifest" href="${WEB_MANIFEST}">`);
+  if (!THEME.test(markup)) head.push(`<meta name="theme-color" content="${bg}">`);
+  if (!APPLE_ICON.test(markup)) head.push('<link rel="apple-touch-icon" href="apple-touch-icon.png">');
+  if (!registers(markup, true)) head.push(REGISTER);
+  if (head.length) {
+    await writeFile(join(dir, entry), intoHead(html, head.join('\n')));
+    written.push(entry);
   }
 
   // Service worker: always last, it lists every other file.
-  const swPath = rel(SW_FILE);
-  if (await exists(swPath)) {
-    const current = await readFile(join(dir, swPath), 'utf8');
-    if (!current.startsWith(SW_MARK)) throw new Error(`${swPath} exists and was not generated by kadrum; remove it or merge by hand.`);
-  }
-  const root = join(dir, entryDir);
-  const cached = await precacheFiles(dir, entryDir, await listFiles(root));
-  await writeFile(join(dir, swPath), serviceWorker(cached, await precacheDigest(root, cached)));
+  const cached = (await listFiles(root)).filter((f) => cache.includes(rel(f.path)));
+  await writeFile(join(dir, swPath), serviceWorker(cached, cacheVersion(await digest(root, cached))));
   written.push(swPath);
   return { written, kept, precached: { files: cached.length, bytes: cached.reduce((n, f) => n + f.size, 0) } };
 }
@@ -338,40 +370,107 @@ interface WebManifest {
   background_color?: string;
 }
 
+function object(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isWebManifest(value: unknown): value is WebManifest {
+  if (!object(value)) return false;
+  for (const key of ['name', 'short_name', 'start_url', 'scope', 'display', 'theme_color', 'background_color']) {
+    if (value[key] !== undefined && typeof value[key] !== 'string') return false;
+  }
+  const { display_override, icons } = value;
+  if (display_override !== undefined && (!Array.isArray(display_override) || !display_override.every((v) => typeof v === 'string'))) return false;
+  return icons === undefined || (Array.isArray(icons) && icons.every((icon) =>
+    object(icon) && ['src', 'sizes', 'type', 'purpose'].every((key) => icon[key] === undefined || typeof icon[key] === 'string')));
+}
+
+/** Keep only what PWA checks need as the source files pass through the reference scanner. */
+export class PwaScan {
+  html?: string;
+  version?: string;
+  registers = false;
+  readonly entryDir: string;
+  readonly swPath: string;
+
+  constructor(readonly entry: string, public screenshots?: unknown) {
+    this.entryDir = posix.dirname(entry);
+    this.swPath = posix.join(this.entryDir, SW_FILE);
+  }
+
+  source(path: string, text: string) {
+    const html = /\.html?$/i.test(path);
+    if (html) text = blankHtmlComments(text);
+    if (path === this.entry) this.html = text;
+    if (path === this.swPath && text.startsWith(SW_MARK)) {
+      const end = text.indexOf(':', SW_MARK.length);
+      this.version = end < 0 ? '' : text.slice(SW_MARK.length, end).trim();
+    }
+    this.registers ||= registers(text, html);
+  }
+}
+
 export async function checkPwa(dir: string, files: ExportFile[], entry: string): Promise<Diagnostic[]> {
-  const sources = new Map<string, string>();
-  for (const f of files) if (/\.(html?|[cm]?js)$/i.test(f.path)) sources.set(f.path, await readFile(join(dir, f.path), 'utf8'));
+  entry = posix.normalize(entry);
+  const reader = new ExportReader(dir);
+  const scan = new PwaScan(entry);
+  const has = new Set<string>();
+  let sorted = true;
+  let previous = '';
+  for (const { path } of files) {
+    sorted &&= previous <= path;
+    previous = path;
+    has.add(path);
+    if (path === entry || path === scan.swPath || (!scan.registers && /\.(html?|[cm]?js)$/i.test(path))) {
+      scan.source(path, await reader.text(path));
+    }
+  }
+  if (scan.version !== undefined && has.has(MANIFEST_FILE)) {
+    const text = await reader.text(MANIFEST_FILE);
+    try {
+      scan.screenshots = JSON.parse(text)?.screenshots;
+    } catch {
+      // check() reports malformed kadrum.json; it cannot supply screenshot exclusions.
+    }
+  }
+  if (!sorted && scan.version !== undefined) files = [...files].sort(compareFiles);
+  return checkPwaSources(reader, files, has, scan);
+}
+
+export async function checkPwaSources(reader: ExportReader, files: ExportFile[], has: Pick<Set<string>, 'has'>, scan: PwaScan): Promise<Diagnostic[]> {
   const out: Diagnostic[] = [];
   const add = (d: Omit<Diagnostic, 'profile'>) => out.push({ ...d, profile: 'pwa' });
-  const has = new Set(files.map((f) => f.path));
-  const entryDir = posix.dirname(entry);
-  const html = sources.get(entry);
+  const { entry, entryDir, html, swPath } = scan;
   if (html === undefined) return out;
   const fix = 'Run `kadrum pwa <export-dir>` after each build.';
 
-  if (!/<meta[^>]+name=["']?viewport/i.test(html)) {
+  if (!VIEWPORT.test(html)) {
     add({ code: 'pwa.viewport', severity: 'error', file: entry, message: 'No viewport meta tag: phones render the page zoomed out.', fix });
   }
-  if (!/<link[^>]+rel=["']?apple-touch-icon/i.test(html)) {
+  if (!APPLE_ICON.test(html)) {
     add({ code: 'pwa.apple-touch-icon', severity: 'warning', file: entry, message: 'No apple-touch-icon: iOS home-screen installs get a screenshot as icon.', fix });
   }
 
-  const link = html.match(/<link\b[^>]*\brel=["']?manifest\b[^>]*>/i)?.[0];
-  const href = link?.match(/\bhref=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-  const manifestRef = href ? (href[1] ?? href[2] ?? href[3])! : null;
+  const link = MANIFEST_LINK.exec(html)?.[0];
+  const href = link?.match(/\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+  const manifestRef = (href?.[1] ?? href?.[2] ?? href?.[3] ?? '').trim();
+  const target = classify(manifestRef);
   let web: WebManifest | null = null;
   let manifestPath = '';
   if (!manifestRef) {
     add({ code: 'pwa.manifest', severity: 'error', file: entry, message: 'No <link rel="manifest">: the game cannot be installed.', fix });
-  } else if (/^([a-z]+:|\/)/i.test(manifestRef)) {
+  } else if (target.type !== 'relative') {
     add({ code: 'pwa.manifest', severity: 'error', file: entry, evidence: manifestRef, message: 'Manifest link is absolute; it breaks under a sub-path.', fix: 'Use a relative href, e.g. manifest.webmanifest.' });
   } else {
-    manifestPath = posix.normalize(posix.join(entryDir, manifestRef.split(/[?#]/)[0]!));
+    manifestPath = posix.join(entryDir, target.path);
     if (!has.has(manifestPath)) {
       add({ code: 'pwa.manifest', severity: 'error', file: entry, evidence: manifestRef, message: `Linked manifest ${manifestPath} is not in the export.`, fix });
     } else {
+      const text = await reader.text(manifestPath);
       try {
-        web = JSON.parse(await readFile(join(dir, manifestPath), 'utf8')) as WebManifest;
+        const parsed: unknown = JSON.parse(text);
+        if (isWebManifest(parsed)) web = parsed;
+        else add({ code: 'pwa.manifest', severity: 'error', file: manifestPath, message: 'Web manifest must be a JSON object with valid field types.', fix });
       } catch (e) {
         add({ code: 'pwa.manifest', severity: 'error', file: manifestPath, message: `Web manifest is not valid JSON: ${(e as Error).message}` });
       }
@@ -381,9 +480,9 @@ export async function checkPwa(dir: string, files: ExportFile[], entry: string):
   if (web) {
     const at = { file: manifestPath };
     const base = posix.dirname(manifestPath);
-    if (!web.name && !web.short_name) add({ code: 'pwa.name', severity: 'error', ...at, message: 'Web manifest has no name or short_name.' });
-    const displays = [web.display, ...(web.display_override ?? [])];
-    if (!displays.some((d) => d === 'fullscreen' || d === 'standalone' || d === 'minimal-ui')) {
+    if (!web.name?.trim() && !web.short_name?.trim()) add({ code: 'pwa.name', severity: 'error', ...at, message: 'Web manifest has no name or short_name.' });
+    const app = (d?: string) => d === 'fullscreen' || d === 'standalone' || d === 'minimal-ui';
+    if (!app(web.display) && !web.display_override?.some(app)) {
       add({ code: 'pwa.display', severity: 'error', ...at, message: `display "${web.display ?? 'browser'}" does not open as an app.`, fix: 'Set "display": "fullscreen" (games) or "standalone".' });
     }
     for (const k of ['start_url', 'scope'] as const) {
@@ -391,18 +490,31 @@ export async function checkPwa(dir: string, files: ExportFile[], entry: string):
         add({ code: 'pwa.root-absolute', severity: 'error', ...at, evidence: web[k], message: `${k} is absolute; the installed app breaks when the game is served from a sub-path.`, fix: `Use "./".` });
       }
     }
-    const icons = (web.icons ?? []).map((i) => {
-      const path = i.src ? posix.normalize(posix.join(base, i.src.split(/[?#]/)[0]!)) : '';
-      const sizes = (i.sizes ?? '').split(/\s+/).map((s) => Number(s.split('x')[0]) || (s === 'any' ? Infinity : 0));
-      const raster = /png|webp/i.test(i.type ?? '') || /\.(png|webp)$/i.test(path);
-      return { path, sizes, raster, purpose: i.purpose ?? 'any', present: has.has(path) };
-    });
-    for (const i of icons) if (i.path && !i.present) add({ code: 'pwa.icon-missing', severity: 'error', ...at, evidence: i.path, message: `Icon ${i.path} is listed but not in the export.`, fix });
-    const ok = (min: number) => icons.some((i) => i.present && i.raster && i.purpose.includes('any') && i.sizes.some((s) => s >= min && s !== Infinity));
-    if (!ok(192) || !ok(512)) {
+    let largest = 0;
+    let maskable = false;
+    for (const icon of web.icons ?? []) {
+      if (!icon.src?.trim()) {
+        add({ code: 'pwa.icon-missing', severity: 'error', ...at, message: 'An icon has no src.', fix });
+        continue;
+      }
+      const src = classify(icon.src);
+      const path = src.type === 'relative' ? posix.join(base, src.path) : icon.src;
+      if (src.type !== 'relative' || !has.has(path)) {
+        add({ code: 'pwa.icon-missing', severity: 'error', ...at, evidence: path, message: `Icon ${path} is listed but not in the export.`, fix });
+        continue;
+      }
+      const purposes = (icon.purpose ?? 'any').split(/\s+/);
+      maskable ||= purposes.includes('maskable');
+      if (!purposes.includes('any') || !(/png|webp/i.test(icon.type ?? '') || /\.(png|webp)$/i.test(path))) continue;
+      for (const size of (icon.sizes ?? '').split(/\s+/)) {
+        const match = /^(\d+)x\1$/i.exec(size);
+        if (match && Number.isSafeInteger(Number(match[1]))) largest = Math.max(largest, Number(match[1]));
+      }
+    }
+    if (largest < 512) {
       add({ code: 'pwa.icons', severity: 'error', ...at, message: 'Installing needs PNG/WebP icons of at least 192 and 512 px (purpose "any").', fix });
     }
-    if (!icons.some((i) => i.present && i.purpose.includes('maskable'))) {
+    if (!maskable) {
       add({ code: 'pwa.maskable', severity: 'warning', ...at, message: 'No maskable icon: Android shows the icon shrunk inside a white circle.', fix });
     }
     if (!web.theme_color || !web.background_color) {
@@ -411,16 +523,12 @@ export async function checkPwa(dir: string, files: ExportFile[], entry: string):
   }
 
   // Service worker registration and freshness.
-  const registers = [...sources.values()].some((t) => /serviceWorker\s*\.\s*register\s*\(/.test(t));
-  if (!registers) {
+  if (!scan.registers) {
     add({ code: 'pwa.service-worker', severity: 'error', message: 'No service worker registration: the game does not start offline.', fix });
   }
-  const swPath = posix.normalize(posix.join(entryDir, SW_FILE));
-  const sw = sources.get(swPath);
-  if (sw?.startsWith(SW_MARK)) {
-    const version = sw.slice(SW_MARK.length).trim().split(':')[0];
-    const root = join(dir, entryDir);
-    if (version !== (await precacheDigest(root, await precacheFiles(dir, entryDir, await listFiles(root))))) {
+  if (scan.version !== undefined) {
+    const cache = precache(entryDir, scan.screenshots);
+    if (scan.version !== cacheVersion(await reader.digest(files, cache))) {
       add({ code: 'pwa.sw-stale', severity: 'error', file: swPath, message: 'sw.js lists an older build: players would keep the old files, and new ones are missing offline.', fix });
     }
   }

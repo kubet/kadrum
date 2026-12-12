@@ -21,7 +21,7 @@ const ASSET_EXT =
 
 const HTML_TAG = /<(script|link|img|audio|video|source|track|iframe|embed|object|input|image|use)\b([^>]*)>/gi;
 const HTML_ATTR = /\b(src|href|data|poster|xlink:href)\s*=\s*(?:(["'])(.*?)\2|([^\s"'=<>`]+))/gi;
-const INLINE_SCRIPT = /<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi;
+export const INLINE_SCRIPT = /<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi;
 const CSS_URL = /url\(\s*(["']?)([^"')]+?)\1\s*\)/g;
 const CSS_IMPORT = /@import\s+(["'])([^"']+)\1/g;
 const JS_ASSET = new RegExp(`(["'\`])([^"'\`\\s\\\\$<>{}()|*]{1,256}\\.(?:${ASSET_EXT}))(?:[?#][^"'\`\\s]*)?\\1`, 'gi');
@@ -29,11 +29,11 @@ const JS_NET_CALL = /\b(?:fetch|WebSocket|EventSource|importScripts|import)\s*\(
 const JS_WS = /(["'`])(wss?:\/\/[^"'`\s]+)\1/g;
 // import x from '…' · export … from '…' · import '…' · import('…') · new Worker('…') · new URL('…', import.meta.url)
 const JS_MODULE =
-  /(?<![\w$.'"`])(?:(?:import|export)\b[\w\s{},*$]*?\bfrom\s*|import\s*\(?\s*|new\s+(?:Shared)?Worker\s*\(\s*|new\s+URL\s*\(\s*(?=["'`][^"'`]+["'`]\s*,\s*import\.meta\.url))(["'`])([^"'`\s(){}[\];,=<>]+)\1/g;
+  /(?<![\w$.'"`])(?:(?:import|export)\b[\w\s{},*$]*?\bfrom\s*|import\s*\(?\s*|new\s+(?:Shared)?Worker\s*\(\s*|new\s+URL\s*\(\s*(?=["'`][^"'`]+["'`]\s*,\s*import\.meta\.url))(["'`])([^"'`\s(){}[\];,=<>?#]+(?:[?#][^"'`\s]*)?)\1/g;
 const IMPORT_MAP = /<script\b[^>]*\btype\s*=\s*["']?importmap/i;
 const IGNORED_LINK_REL = /\brel\s*=\s*["']?(?:canonical|alternate|author|license|help|search)\b/i;
 
-const blank = (s: string) => s.replace(/[^\n]/g, ' ');
+const blank = (s: string) => s.replace(/[^\n]+/g, (line) => ' '.repeat(line.length));
 
 /**
  * Replaces JS comments with spaces (newlines kept, so offsets and line numbers stay valid).
@@ -79,21 +79,20 @@ export function blankJsComments(js: string): string {
   return out + js.slice(last);
 }
 
-const blankHtmlComments = (html: string) => html.replace(/<!--[\s\S]*?-->/g, blank);
-
-const lineAt = (text: string, index: number) => {
-  let line = 1;
-  for (let i = 0; i < index; i++) if (text.charCodeAt(i) === 10) line++;
-  return line;
-};
+export const blankHtmlComments = (html: string) => html.replace(/<!--[\s\S]*?-->/g, blank);
 
 const excerpt = (text: string, index: number, length: number) =>
   text.slice(index, index + Math.min(length, 160)).replace(/\s+/g, ' ').trim();
 
 export function extractRefs(file: string, text: string, kind: RefKind): Ref[] {
   const refs: Ref[] = [];
+  // Each scanner visits matches in order. Walk between matches instead of
+  // counting from byte zero for every asset in a bundle.
+  let cursor = 0, line = 1;
   const push = (raw: string, index: number, length: number, k: RefKind, flag?: 'network' | 'module') => {
-    const ref: Ref = { file, line: lineAt(text, index), kind: k, raw, evidence: excerpt(text, index, length) };
+    while (cursor < index) if (text.charCodeAt(cursor++) === 10) line++;
+    while (cursor > index) if (text.charCodeAt(--cursor) === 10) line--;
+    const ref: Ref = { file, line, kind: k, raw, evidence: excerpt(text, index, length) };
     if (flag) ref[flag] = true;
     refs.push(ref);
   };
@@ -105,12 +104,15 @@ export function extractRefs(file: string, text: string, kind: RefKind): Ref[] {
   };
   const scanJs = (offset: number, source: string) => {
     const js = blankJsComments(source);
-    for (const m of js.matchAll(JS_ASSET)) push(m[2]!, offset + m.index, m[0].length, 'js');
     for (const m of js.matchAll(JS_NET_CALL)) push(m[2]!, offset + m.index, m[0].length, 'js', 'network');
     for (const m of js.matchAll(JS_WS)) push(m[2]!, offset + m.index, m[0].length, 'js', 'network');
     for (const m of js.matchAll(JS_MODULE)) {
-      if (!/^(?:https?|wss?):/.test(m[2]!)) push(m[2]!, offset + m.index, m[0].length, 'js', 'module');
+      // Remote import() calls were already collected as network calls.
+      if (/^import\s*\(/.test(m[0]) && /^(?:https?|wss?):\/\//.test(m[2]!)) continue;
+      push(m[2]!, offset + m.index, m[0].length, 'js', 'module');
     }
+    // A fetch or import is stronger evidence than a path-shaped string at the same location.
+    for (const m of js.matchAll(JS_ASSET)) push(m[2]!, offset + m.index, m[0].length, 'js');
   };
 
   if (kind === 'html') {
@@ -130,7 +132,7 @@ export function extractRefs(file: string, text: string, kind: RefKind): Ref[] {
   return refs;
 }
 
-export const hasImportMap = (html: string) => IMPORT_MAP.test(html);
+export const hasImportMap = (html: string) => IMPORT_MAP.test(html) && IMPORT_MAP.test(blankHtmlComments(html));
 
 /** A module specifier that is not a URL or path: only resolvable through an import map. */
 export const isBareSpecifier = (s: string) => !/^(?:\.{0,2}\/|[a-z][a-z0-9+.-]*:)/i.test(s);
