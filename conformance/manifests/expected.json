@@ -1,0 +1,11 @@
+{
+  "valid/minimal.json": [],
+  "valid/full.json": [],
+  "invalid/missing-entry.json": [{ "code": "manifest.field.missing", "path": "entry" }],
+  "invalid/absolute-entry.json": [{ "code": "manifest.field.value", "path": "entry" }],
+  "invalid/escaping-entry.json": [{ "code": "manifest.field.value", "path": "entry" }],
+  "invalid/protocol-unsupported.json": [{ "code": "manifest.protocol-unsupported", "path": "kadrum" }],
+  "invalid/capability-overlap.json": [{ "code": "manifest.field.value", "path": "capabilities" }],
+  "invalid/bad-id.json": [{ "code": "manifest.field.value", "path": "id" }],
+  "invalid/multiplayer-no-compat.json": [{ "code": "manifest.field.missing", "path": "multiplayer.compat" }]
+}

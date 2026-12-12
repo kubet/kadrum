@@ -1,0 +1,8 @@
+{
+  "description": "Host grants the intersection of requested and provided capabilities.",
+  "host": { "providers": { "storage": {} }, "controls": ["pause", "resume"] },
+  "steps": [
+    { "game": { "kadrum": 1, "type": "hello", "sdk": "fixture", "required": [], "optional": ["storage", "identity"] } },
+    { "host": { "kadrum": 1, "type": "welcome", "granted": ["storage"], "controls": ["pause", "resume"] } }
+  ]
+}

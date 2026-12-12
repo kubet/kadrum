@@ -1,0 +1,15 @@
+{
+  "$schema": "https://raw.githubusercontent.com/kubet/kadrum/main/spec/manifest.schema.json",
+  "kadrum": 1,
+  "id": "studio.space-race",
+  "name": "Space Race",
+  "version": "2.3.0",
+  "entry": "game/index.html",
+  "presentation": { "orientation": "landscape", "aspectRatio": "16:9", "resizable": false },
+  "input": ["keyboard", "gamepad"],
+  "capabilities": { "required": ["sessions"], "optional": ["storage", "identity"] },
+  "multiplayer": { "compat": "7" },
+  "source": { "url": "https://example.com/space-race", "license": "MIT" },
+  "remix": { "of": "studio.space-race-classic", "allowed": true },
+  "x-studio": { "anything": true }
+}

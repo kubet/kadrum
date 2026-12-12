@@ -1,0 +1,23 @@
+{
+  "name": "kadrum",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc -b && node scripts/bundle.mjs",
+    "test": "vitest run",
+    "check:example": "node packages/cli/dist/bin.js check examples/canvas-game",
+    "verify": "pnpm build && pnpm test && pnpm check:example",
+    "demo": "pnpm build && node scripts/demo.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.0",
+    "typescript": "7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@kadrum/directory",
+  "version": "0.1.0",
+  "description": "Creation directory: external URLs and exported builds, release history, launch health, funnel metrics.",
+  "type": "module",
+  "bin": {
+    "kadrum-directory": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "dependencies": {
+    "@kadrum/cli": "workspace:*",
+    "@kadrum/host": "workspace:*",
+    "@kadrum/sessions": "workspace:*"
+  }
+}

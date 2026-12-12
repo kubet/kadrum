@@ -1,0 +1,201 @@
+import { check, digest, serve } from '@kadrum/cli';
+import { handler, Registry } from '@kadrum/sessions';
+import { readFile } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { metrics } from './metrics.js';
+import { creationPage, listPage } from './pages.js';
+import { STAGES, Store, type Creation, type Event } from './store.js';
+
+export interface DirectoryOptions {
+  dataDir: string;
+  port?: number;
+  gamePort?: number;
+  /** When set, adding creations requires `Authorization: Bearer <token>`. */
+  adminToken?: string;
+}
+
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 64);
+
+/** Adds an exported build (as a new release if the id exists) or an external play URL. */
+export async function addCreation(store: Store, input: Record<string, unknown>): Promise<{ creation: Creation; diagnostics: unknown[] }> {
+  const creator = String(input.creator ?? 'unknown');
+  const now = new Date().toISOString();
+
+  if (typeof input.dir === 'string') {
+    const r = await check(input.dir, ['kadrum']);
+    if (!r.manifest) throw Object.assign(new Error('Export has no valid kadrum.json.'), { diagnostics: r.diagnostics });
+    const m = r.manifest;
+    const d = r.digest ?? (await digest(input.dir));
+    const existing = store.creations.get(m.id);
+    if (existing && existing.creator !== creator && creator !== 'unknown') throw new Error(`"${m.id}" belongs to ${existing.creator}.`);
+    if (!existing?.releases.some((x) => x.digest === d)) await store.storeBuild(input.dir, d);
+    const errors = r.diagnostics.filter((x) => x.severity === 'error').length;
+    const warnings = r.diagnostics.filter((x) => x.severity === 'warning').length;
+    const creation: Creation = {
+      ...(existing ?? { createdAt: now, releases: [] }),
+      id: m.id,
+      name: m.name,
+      creator: existing?.creator ?? creator,
+      kind: 'build',
+      entry: m.entry,
+      sdk: r.sdk,
+      input: m.input ?? [],
+      ...(m.multiplayer ? { multiplayer: m.multiplayer.compat } : {}),
+      ...(m.source?.url ? { source: m.source.url } : {}),
+      ...(m.source?.license ? { license: m.source.license } : {}),
+      ...(m.remix?.of ? { remixOf: m.remix.of } : {}),
+      ...(m.remix?.allowed !== undefined ? { remixAllowed: m.remix.allowed } : {}),
+    } as Creation;
+    if (!creation.releases.some((x) => x.digest === d)) {
+      creation.releases = [...creation.releases, { digest: d, version: m.version, at: now, check: { ok: r.ok, errors, warnings } }];
+    }
+    await store.save(creation);
+    return { creation, diagnostics: r.diagnostics };
+  }
+
+  if (typeof input.url === 'string' && /^https?:\/\//.test(input.url)) {
+    const name = String(input.name ?? new URL(input.url).hostname);
+    const id = slug(String(input.id ?? name));
+    const creation: Creation = {
+      id,
+      name,
+      creator,
+      kind: 'url',
+      url: input.url,
+      input: Array.isArray(input.input) ? input.input.map(String) : [],
+      releases: [],
+      createdAt: store.creations.get(id)?.createdAt ?? now,
+      ...(typeof input.source === 'string' ? { source: input.source } : {}),
+      ...(typeof input.license === 'string' ? { license: input.license } : {}),
+    };
+    creation.health = await probe(input.url);
+    await store.save(creation);
+    return { creation, diagnostics: [] };
+  }
+  throw new Error('Pass {"dir": "<export folder>"} or {"url": "https://..."}.');
+}
+
+async function probe(url: string): Promise<NonNullable<Creation['health']>> {
+  const at = new Date().toISOString();
+  try {
+    let r = await fetch(url, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(10_000) });
+    if (r.status === 405) r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(10_000) });
+    return { ok: r.ok, status: r.status, checkedAt: at };
+  } catch {
+    return { ok: false, status: null, checkedAt: at };
+  }
+}
+
+const readBody = (req: IncomingMessage, limit = 1e6) =>
+  new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size <= limit) return void chunks.push(c);
+      reject(new Error('body too large'));
+      req.destroy();
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+
+const send = (res: ServerResponse, status: number, body: string | object, type = 'application/json') =>
+  res.writeHead(status, { 'content-type': type }).end(typeof body === 'string' ? body : JSON.stringify(body));
+
+export async function startDirectory(options: DirectoryOptions) {
+  const store = new Store(options.dataDir);
+  await store.load();
+  const registry = new Registry();
+  const sessions = handler(registry, '/api/sessions');
+  const clientJs = await readFile(fileURLToPath(new URL('./client.bundle.js', import.meta.url))).catch(() => null);
+  const games = await serve(join(options.dataDir, 'builds'), options.gamePort ?? 0);
+  const gameOrigin = games.url.replace(/\/$/, '');
+
+  const healthTimer = setInterval(async () => {
+    for (const c of store.creations.values()) if (c.kind === 'url' && c.url) await store.save({ ...c, health: await probe(c.url) });
+  }, 10 * 60_000);
+  healthTimer.unref();
+
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://x');
+    const path = url.pathname;
+    const get = req.method === 'GET' || req.method === 'HEAD';
+    try {
+      if (path.startsWith('/api/sessions')) {
+        const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readBody(req, 4096);
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers.set(k, v);
+        const r = await sessions(new Request(new URL(req.url!, `http://${req.headers.host}`), { method: req.method!, headers, ...(body ? { body: body.toString() } : {}) }));
+        res.writeHead(r.status, Object.fromEntries(r.headers)).end(Buffer.from(await r.arrayBuffer()));
+        return;
+      }
+      if (get && path === '/') {
+        const list = [...store.creations.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        return send(res, 200, listPage(list), 'text/html; charset=utf-8');
+      }
+      if (get && path.startsWith('/c/')) {
+        const c = store.creations.get(decodeURIComponent(path.slice(3)));
+        if (!c) return send(res, 404, 'not found', 'text/plain');
+        const remixes = [...store.creations.values()].filter((x) => x.remixOf === c.id);
+        const live = c.multiplayer ? registry.list({ game: c.id, compat: c.multiplayer }) : null;
+        return send(res, 200, creationPage(c, metrics(c, store.events), gameOrigin, remixes, live), 'text/html; charset=utf-8');
+      }
+      if (get && path === '/assets/client.js') {
+        return clientJs ? send(res, 200, clientJs.toString(), 'text/javascript') : send(res, 503, '// run pnpm build', 'text/javascript');
+      }
+      if (get && path === '/api/creations') return send(res, 200, [...store.creations.values()]);
+      const mm = path.match(/^\/api\/creations\/([^/]+)\/metrics$/);
+      if (get && mm) {
+        const c = store.creations.get(decodeURIComponent(mm[1]!));
+        return c ? send(res, 200, metrics(c, store.events)) : send(res, 404, { error: 'not_found' });
+      }
+      if (req.method === 'POST' && path === '/api/creations') {
+        if (options.adminToken && req.headers.authorization !== `Bearer ${options.adminToken}`) return send(res, 401, { error: 'unauthorized' });
+        try {
+          return send(res, 201, await addCreation(store, JSON.parse((await readBody(req)).toString())));
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message, diagnostics: (e as { diagnostics?: unknown }).diagnostics ?? [] });
+        }
+      }
+      if (req.method === 'POST' && path === '/api/events') {
+        const list = JSON.parse((await readBody(req, 64_000)).toString());
+        if (!Array.isArray(list)) return send(res, 400, { error: 'expected an array' });
+        const valid: Event[] = list.slice(0, 100).filter(
+          (e: Partial<Event>) =>
+            typeof e?.c === 'string' && store.creations.has(e.c) && typeof e.v === 'string' && STAGES.includes(e.stage as never) && Number.isFinite(e.t),
+        ).map((e: Event) => ({
+          c: e.c,
+          v: e.v.slice(0, 64),
+          stage: e.stage,
+          t: e.t,
+          device: (['desktop', 'mobile', 'tablet'] as const).includes(e.device) ? e.device : 'desktop',
+          source: String(e.source ?? 'direct').slice(0, 100),
+          ...(typeof e.build === 'string' ? { build: e.build.slice(0, 80) } : {}),
+        }));
+        await store.record(valid);
+        return send(res, 202, { accepted: valid.length });
+      }
+      send(res, 404, { error: 'not_found' });
+    } catch (e) {
+      send(res, 500, { error: (e as Error).message });
+    }
+  });
+
+  await new Promise<void>((r) => server.listen(options.port ?? 0, '127.0.0.1', r));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}/`,
+    gameUrl: games.url,
+    store,
+    registry,
+    async close() {
+      clearInterval(healthTimer);
+      await new Promise((r) => server.close(r));
+      await games.close();
+    },
+  };
+}

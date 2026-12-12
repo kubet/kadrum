@@ -1,0 +1,29 @@
+{
+  "name": "@kadrum/cli",
+  "version": "0.1.0",
+  "description": "kadrum inspect | init | check | digest: integrate and verify browser-game exports.",
+  "type": "module",
+  "bin": {
+    "kadrum": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@kadrum/host": "workspace:*"
+  },
+  "peerDependencies": {
+    "playwright-core": ">=1.40"
+  },
+  "peerDependenciesMeta": {
+    "playwright-core": {
+      "optional": true
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@kadrum/sdk",
+  "version": "0.1.0",
+  "description": "Browser SDK for the Kadrum host protocol. Standalone-first, zero dependencies.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./min": "./dist/kadrum.min.js"
+  },
+  "files": ["dist"],
+  "sideEffects": false
+}

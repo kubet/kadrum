@@ -1,0 +1,14 @@
+{
+  "description": "Calls to a granted capability return the provider's value; failures become structured errors.",
+  "host": { "providers": { "storage": { "get": { "returns": "42" }, "boom": { "throws": "disk full" } } } },
+  "steps": [
+    { "game": { "kadrum": 1, "type": "hello", "sdk": "fixture", "required": ["storage"], "optional": [] } },
+    { "host": { "kadrum": 1, "type": "welcome", "granted": ["storage"] } },
+    { "game": { "kadrum": 1, "type": "call", "id": 1, "capability": "storage", "method": "get", "args": ["best"] } },
+    { "host": { "kadrum": 1, "type": "result", "id": 1, "ok": true, "value": "42" } },
+    { "game": { "kadrum": 1, "type": "call", "id": 2, "capability": "storage", "method": "boom", "args": [] } },
+    { "host": { "kadrum": 1, "type": "result", "id": 2, "ok": false, "error": { "code": "provider_error", "message": "disk full" } } },
+    { "game": { "kadrum": 1, "type": "call", "id": 3, "capability": "storage", "method": "nope", "args": [] } },
+    { "host": { "kadrum": 1, "type": "result", "id": 3, "ok": false, "error": { "code": "method_unknown" } } }
+  ]
+}

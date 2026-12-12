@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/kubet/kadrum/main/spec/manifest.schema.json",
+  "title": "Kadrum manifest (kadrum.json), protocol 1",
+  "type": "object",
+  "required": ["kadrum", "id", "name", "version", "entry"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "kadrum": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "entry": { "type": "string", "pattern": "^(?![a-zA-Z][a-zA-Z0-9+.-]*:)(?![/\\\\])(?!.*(?:^|[/\\\\])\\.\\.(?:[/\\\\]|$)).+\\.html?$" },
+    "presentation": {
+      "type": "object",
+      "properties": {
+        "orientation": { "enum": ["landscape", "portrait", "any"] },
+        "aspectRatio": { "type": "string", "pattern": "^[1-9]\\d*:[1-9]\\d*$" },
+        "resizable": { "type": "boolean" }
+      }
+    },
+    "input": { "type": "array", "items": { "enum": ["keyboard", "mouse", "touch", "gamepad"] }, "uniqueItems": true },
+    "capabilities": {
+      "type": "object",
+      "properties": {
+        "required": { "$ref": "#/$defs/capabilities" },
+        "optional": { "$ref": "#/$defs/capabilities" }
+      }
+    },
+    "multiplayer": {
+      "type": "object",
+      "required": ["compat"],
+      "properties": { "compat": { "type": "string", "minLength": 1 } }
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "url": { "type": "string", "pattern": "^https?://" },
+        "license": { "type": "string" }
+      }
+    },
+    "remix": {
+      "type": "object",
+      "properties": {
+        "of": { "type": "string" },
+        "allowed": { "type": "boolean" }
+      }
+    }
+  },
+  "patternProperties": { "^x-": {} },
+  "$defs": {
+    "capabilities": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$" },
+      "uniqueItems": true
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "@kadrum/host",
+  "version": "0.1.0",
+  "description": "Reference host for the Kadrum host protocol: embeds a game, grants capabilities, records launch timeline.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./min": "./dist/kadrum-host.min.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "dependencies": {
+    "@kadrum/sdk": "workspace:*"
+  }
+}

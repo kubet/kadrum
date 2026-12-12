@@ -1,0 +1,10 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/sdk" },
+    { "path": "packages/host" },
+    { "path": "packages/cli" },
+    { "path": "packages/sessions" },
+    { "path": "packages/directory" }
+  ]
+}

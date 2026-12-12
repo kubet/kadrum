@@ -1,0 +1,66 @@
+# Kadrum
+
+An agent takes an existing browser game, integrates it, and publishes a working creation. The game keeps its engine, build system and hosting options.
+
+The test: **the same unchanged build runs standalone, inside Kadrum's host, and inside a second host implemented independently from the spec.**
+
+## Layout
+
+| Path | What |
+|---|---|
+| [`spec/`](spec) | Manifest, host protocol, sessions, Verse profile, metrics, check codes |
+| [`conformance/`](conformance) | Manifest and protocol fixtures, plus an independent host written from the spec |
+| [`packages/sdk`](packages/sdk) | `@kadrum/sdk`: game side. Standalone-first, 1.3 KiB gzip, no network |
+| [`packages/host`](packages/host) | `@kadrum/host`: embeds a game, grants capabilities, records the launch timeline |
+| [`packages/cli`](packages/cli) | `kadrum inspect / init / check / report / digest / serve / publish` |
+| [`packages/sessions`](packages/sessions) | Session descriptors, renewable leases, fetch handler, `sessions` capability |
+| [`packages/directory`](packages/directory) | Creation directory: URLs and builds, releases, launch health, funnel metrics |
+| [`skills/kadrum`](skills/kadrum) | Agent skill: entry, 4 task recipes, engine notes |
+| [`eval/`](eval) | 6 games × 4 conditions × 3 attempts pilot |
+| [`examples/canvas-game`](examples/canvas-game) | Reference game, no build step |
+| [`docs/strategy.md`](docs/strategy.md) | Why, competitors, sources |
+
+## Use
+
+```sh
+pnpm install && pnpm build        # build fails if the SDK exceeds 10 KiB gzip
+pnpm test                         # unit + conformance (both hosts)
+pnpm verify                       # build + test + check the example
+pnpm demo                         # same build in @kadrum/host and the independent host
+```
+
+```sh
+kadrum inspect ./my-game                          # engine, build, export folder, recipe
+kadrum init ./my-game/public                      # kadrum.json
+kadrum check ./my-game/dist --run                 # static + headless runtime checks
+kadrum check ./my-game/dist --profile poki,crazygames,gamesnacks
+kadrum report ./my-game/dist --run > RELEASE.md   # release report
+kadrum publish ./my-game/dist --verse my-game     # via the verse CLI
+kadrum-directory add ./my-game/dist && kadrum-directory serve
+```
+
+In the game:
+
+```js
+import { kadrum } from '@kadrum/sdk';
+const k = kadrum({ id: 'studio.my-game', optional: ['storage'] });
+k.ready();                       // input works
+k.gameplayStart();               // play began
+k.on('pause', pause);
+if ((await k.attached) && k.has('storage')) await k.call('storage', 'get', 'best');
+```
+
+`--run` needs Chromium: `npx playwright-core install chromium`, or an installed Chrome.
+
+## Status
+
+| # | Piece | State |
+|---|---|---|
+| 1 | Versioned manifest + host protocol, conformance fixtures | Draft 1, fixtures pass on two hosts |
+| 2 | Reference SDK + host, standalone-first | Done; startup overhead not yet measured |
+| 3 | Agent skill + `inspect`/`check` | Done; pilot not yet run |
+| 4 | Directory (URLs + builds, defined analytics) | Local server, JSON storage |
+| 5 | Verse publishing | Wraps `verse deploy`; resolution waits on Verse docs |
+| 6 | Session discovery | Spec + registry; no gameplay transport |
+
+**First release gate:** six existing games across different stacks, unchanged builds working in two independent hosts, measured integration cost, real players reaching a usable game.

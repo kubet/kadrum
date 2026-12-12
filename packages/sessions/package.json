@@ -1,0 +1,14 @@
+{
+  "name": "@kadrum/sessions",
+  "version": "0.1.0",
+  "description": "Session discovery for Kadrum: compact descriptors, renewable leases, fetch-style handler.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "sideEffects": false
+}

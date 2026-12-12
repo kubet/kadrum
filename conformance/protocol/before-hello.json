@@ -1,0 +1,10 @@
+{
+  "description": "Messages before a valid hello are ignored.",
+  "host": { "providers": { "storage": { "get": { "returns": 1 } } } },
+  "steps": [
+    { "game": { "kadrum": 1, "type": "call", "id": 1, "capability": "storage", "method": "get", "args": [] } },
+    { "none": true },
+    { "game": { "kadrum": 1, "type": "ready" } },
+    { "none": true }
+  ]
+}

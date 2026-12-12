@@ -1,0 +1,19 @@
+# Diagnose
+
+Run `kadrum check <export> --run --json`. Each diagnostic has `code`, `file`, `line`, `evidence`, `fix`. Fix errors first, in this order:
+
+| Code | Usual cause | Fix at the source, not in the export |
+|---|---|---|
+| `entry.missing` | Wrong export folder, or `entry` doesn't match | Point to the folder the build writes; correct `entry` |
+| `path.case-mismatch` | `Hero.png` vs `hero.png` | Rename the file or the reference |
+| `path.root-absolute` | `/assets/x.png`, Vite `base: '/'` | Relative paths; see engines/vite.md |
+| `asset.missing` (JS) | Path built at runtime or file not copied | Confirm with `--run`; if `runtime.http-status` shows the 404, make the build copy it |
+| `path.outside-export` | `../shared/x.js` | Bundle it or copy it in |
+| `runtime.mime` | Server sends HTML/octet-stream for `.wasm`/`.js` (often a 404 fallback page) | Fix server config or the path |
+| `server.precompressed` | Unity Brotli/Gzip build | engines/unity.md |
+| `runtime.embed-blocked` | `X-Frame-Options` / `frame-ancestors` | Allow the host origin |
+| `runtime.not-ready` | `ready()` never called, or called before the SDK loads | Call it when the first screen accepts input |
+| `runtime.game-error capability_missing` | `required` lists something the host lacks | Move it to `optional` and degrade, or pick a host that provides it |
+| `network.forbidden` | External call under `gamesnacks` | Bundle the resource, or don't target that profile |
+
+Re-run after each fix. Never silence a check by editing the export folder directly: the next build overwrites it.

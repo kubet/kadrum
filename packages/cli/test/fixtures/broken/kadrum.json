@@ -1,0 +1,10 @@
+{
+  "kadrum": 1,
+  "id": "Broken Game",
+  "name": "Broken",
+  "version": "1.0.0",
+  "entry": "index.html",
+  "capabilities": { "required": ["storage"] },
+  "multiplayer": { "compat": "3" },
+  "mystery": true
+}

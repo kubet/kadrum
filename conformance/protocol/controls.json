@@ -1,0 +1,12 @@
+{
+  "description": "Hosts send only the controls they announced.",
+  "host": { "providers": {}, "controls": ["pause"] },
+  "steps": [
+    { "game": { "kadrum": 1, "type": "hello", "sdk": "fixture", "required": [], "optional": [] } },
+    { "host": { "kadrum": 1, "type": "welcome", "controls": ["pause"] } },
+    { "control": "pause" },
+    { "host": { "kadrum": 1, "type": "control", "action": "pause" } },
+    { "control": "mute" },
+    { "none": true }
+  ]
+}

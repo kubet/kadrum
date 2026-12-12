@@ -1,0 +1,10 @@
+{
+  "description": "Calls to capabilities that were not granted fail with capability_unavailable.",
+  "host": { "providers": { "storage": { "get": { "returns": null } } } },
+  "steps": [
+    { "game": { "kadrum": 1, "type": "hello", "sdk": "fixture", "required": [], "optional": [] } },
+    { "host": { "kadrum": 1, "type": "welcome", "granted": [] } },
+    { "game": { "kadrum": 1, "type": "call", "id": 1, "capability": "storage", "method": "get", "args": ["k"] } },
+    { "host": { "kadrum": 1, "type": "result", "id": 1, "ok": false, "error": { "code": "capability_unavailable" } } }
+  ]
+}

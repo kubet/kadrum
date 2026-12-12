@@ -1,0 +1,8 @@
+{
+  "description": "Unsupported protocol versions are rejected with the supported list.",
+  "host": { "providers": {} },
+  "steps": [
+    { "game": { "kadrum": 99, "type": "hello", "sdk": "fixture", "required": [], "optional": [] } },
+    { "host": { "kadrum": 1, "type": "reject", "reason": "protocol_unsupported", "supported": [1] } }
+  ]
+}
