@@ -1,6 +1,6 @@
 # Kadrum style
 
-One idea runs through the brand, the site and the house games: **carved, not decorated**. A petroglyph is beautiful because every line is there for a reason and the rock does the rest.
+One idea runs through the brand, the site and the house games: **carved, not decorated**. It is a standard, not a look: each game finds its own look within it. A petroglyph is beautiful because every line is there for a reason and the rock does the rest.
 
 ## Beauty vs clutter
 
@@ -20,14 +20,19 @@ Two tests for every element: remove it; does anyone miss it? Look at the screen 
 8. **Motion has a reason:** it shows cause and effect. Nothing loops just to move.
 9. **Sound** is few, distinct, event-driven sounds that match what you see.
 
-## One aesthetic, different vibes
+## Unique games, one standard
 
-All house games share one aesthetic, the Kadrum look: the same restraint, carved-line shapes, calm grounds with one accent, the same type and HUD grammar, the same title → play → end flow and end screen. Side by side, they are clearly one family, at the same intensity: comparable saturation, contrast, effect density and level of polish. No game is louder, busier or plainer than its siblings.
+Every house game has its own aesthetic: its own palette, shapes, texture, type, sound and mood, drawn from its idea. Nobody should confuse two of them, even at thumbnail size. No shared template (neon on dark, sunset gradients, glowing outlines, the same UI kit).
 
-What must differ is the vibe: mood, pace, tension and feeling. One is calm and thoughtful, one frantic, one a head-to-head rivalry, one a playful sprint, one a wide-open journey. Give each game one mood word and let everything serve it: tempo, sound, motion, how it rewards you, the accent color it picks. No two games share a mood word or a core loop.
+What they share is the standard, not the look:
+- the same restraint and clarity (the rules above);
+- the same intensity: comparable polish and effect density, no game louder, busier or plainer than its siblings;
+- the same experience grammar: title → play → end, pause and mute behavior, and an end screen with result, best and one button to play again.
+
+Give each game one mood word (calm, frantic, rivalry, playful, journey...) and let everything serve it. No two games share a mood word, a look or a core loop.
 
 ## Connected
 
-- The Kadrum mark (a sun-headed petroglyph figure, arms raised, carved single-weight line) appears on the site and as one small carved stamp on each house game's end screen. Nowhere else in play.
+- The Kadrum mark (a sun-headed petroglyph figure, arms raised, carved single-weight line) appears on the site and as one small stamp on each house game's end screen, drawn in that game's own style. Nowhere else in play.
 - Store covers show each game at its clearest moment of play, with as little UI as possible in frame.
 - The site uses the same rules: quiet stone surfaces, sandstone text, one sun-gold accent for the primary action, the game art brings the color.

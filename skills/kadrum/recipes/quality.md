@@ -21,4 +21,4 @@ Beauty is restraint plus one strong idea per screen. Clutter is anything the pla
 - The background is quieter than the play layer. A sunset, moon or neon glow is not a style; use it only if it is the game's idea.
 - Motion shows cause and effect; nothing loops just to move. Sounds are few, distinct and tied to events.
 
-Pick one mood word for the game (calm, frantic, rivalry, playful, journey...) and let tempo, sound, motion and rewards serve it.
+Give the game its own look, drawn from its idea, not a template (neon on dark, sunset gradients and glowing outlines are templates). Pick one mood word (calm, frantic, rivalry, playful, journey...) and let palette, tempo, sound, motion and rewards serve it.
