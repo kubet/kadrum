@@ -1,0 +1,22 @@
+{
+  "compare": ["webp", "avif"],
+  "maxMip": 2,
+  "groups": [
+    {
+      "id": "entry",
+      "images": [
+        { "id": "crossing", "source": "crossing.png", "kind": "color", "maxSize": 384, "quality": 84, "credit": "Kadrum", "rights": "Owned original" },
+        { "id": "bearing", "source": "bearing.png", "kind": "color", "atlas": "markers", "credit": "Kadrum", "rights": "Owned original" },
+        { "id": "pennant", "source": "pennant.png", "kind": "color", "atlas": "markers", "credit": "Kadrum", "rights": "Owned original" },
+        { "id": "wake", "source": "foam.png", "kind": "mask", "repeat": true, "credit": "Kadrum", "rights": "Owned original" }
+      ]
+    },
+    {
+      "id": "water",
+      "images": [
+        { "id": "foam", "source": "foam.png", "kind": "mask", "repeat": true, "credit": "Kadrum", "rights": "Owned original" },
+        { "id": "ripples", "source": "ripples.png", "kind": "normal", "repeat": true, "maxSize": 32, "credit": "Kadrum", "rights": "Owned original" }
+      ]
+    }
+  ]
+}

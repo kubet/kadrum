@@ -1,3 +1,6 @@
+export { assets, type AssetsResult } from './assets.js';
+export type { OfflineGroups, Weight } from './offline.js';
+export type { FirstPlay } from './traffic.js';
 export { check, type CheckResult, type Diagnostic, type Severity } from './check.js';
 export { digest, listFiles } from './files.js';
 export { init } from './init.js';

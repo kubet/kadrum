@@ -2,6 +2,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { assets } from './assets.js';
 import { check, networkAtRuntime, type CheckResult, type Diagnostic } from './check.js';
 import { digest, formatBytes } from './files.js';
 import { init } from './init.js';
@@ -27,6 +28,7 @@ ${timeout}`;
     'inspect [dir]            Find the engine, build command, export and guide section',
     'skill [--path]           Print the guide and recipes, or their installed folder',
     'init [dir]               Write kadrum.json into an existing project   --id --name --entry --force',
+    'assets <config.json>     Pack local originals and record provenance   --output <dir>',
     `check [dir]              Check an export; default profile: kadrum
     --profile <list>       Comma-separated: ${Object.keys(PROFILES).join(', ')}
 ${runtime}`,
@@ -213,6 +215,12 @@ async function main(): Promise<number> {
         }
       }
       print(parts.join(''));
+      return 0;
+    }
+    case 'assets': {
+      if (!positionals[1] || !o.output) throw new Error('Usage: kadrum assets <config.json> --output <dir>');
+      const result = await assets(dir, o.output);
+      print(o.json ? result : `wrote   ${result.files.join(', ')}`);
       return 0;
     }
     case 'pwa': {
