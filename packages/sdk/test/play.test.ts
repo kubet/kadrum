@@ -18,6 +18,16 @@ test('remapping and settings survive reopening one game without changing another
   expect(preferences('b').settings.bindings).not.toHaveProperty('run');
 });
 
+test('motion starts with the system preference; explicit choices take priority over old keys', () => {
+  const map = memory();
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  map.set('a.gain', '.7');
+  const p = preferences('a', get => ({ sensitivity: Number(get('gain')) }));
+  expect(p.settings).toMatchObject({ reducedMotion: true, sensitivity: .7 });
+  p.set({ reducedMotion: false, sensitivity: 1.5 });
+  expect(preferences('a', () => ({ sensitivity: .1 })).settings).toMatchObject({ reducedMotion: false, sensitivity: 1.5 });
+});
+
 test('host resume during manual pause or backgrounding cannot restart simulation', () => {
   const events = new Map<string, () => void>();
   const page = Object.assign(new EventTarget(), { hidden: false });
@@ -55,6 +65,37 @@ test('adopt only a newer host checkpoint and mirror subsequent writes', async ()
   await slot.save('end');
   expect(call).toHaveBeenLastCalledWith('storage', 'set', 'progress', map.get('a.progress'));
   expect((await slot.remote())?.value).toBe('end');
+});
+
+test('combine legacy and late records without overwriting an older personal best on the host', async () => {
+  const map = memory();
+  map.set('a.times', '[4,8]');
+  let remote = '[5,3]';
+  const call = vi.fn(async (_cap, method, _slot, value) => {
+    if (method === 'get') return remote;
+    remote = value;
+  });
+  const slot = progress<number[]>('a', { attached: Promise.resolve({}), has: () => true, call } as unknown as Kadrum,
+    'times', data => Array.isArray(data) ? data : undefined);
+  expect(slot.load()?.value).toEqual([4,8]);
+  const sync = slot.remote((a, b) => a.map((n, i) => Math.min(n, b[i]!)));
+  const saved = slot.save([2,8], 'ridge');
+  expect((await sync)?.value).toEqual([2,3]);
+  await saved;
+  await slot.remote();
+  expect(JSON.parse(remote)).toMatchObject({ value: [2,3], checkpoint: 'ridge' });
+  expect(map.get('a.times')).toBe(remote);
+  expect(call.mock.calls.filter(([, method]) => method === 'set')).toHaveLength(1);
+});
+
+test('a newer host record can clear the return point without discarding local discoveries', async () => {
+  const map = memory();
+  map.set('a.progress', JSON.stringify({ stamp: 10, value: ['red'], checkpoint: 'path' }));
+  const call = vi.fn(async () => JSON.stringify({ stamp: 20, value: ['blue'] }));
+  const slot = progress<string[]>('a', { attached: Promise.resolve({}), has: () => true, call } as unknown as Kadrum);
+  const combined = await slot.remote((a, b) => a.concat(b));
+  expect(combined?.value).toEqual(['red', 'blue']);
+  expect(combined?.checkpoint).toBeUndefined();
 });
 
 test('quality waits for sustained load, ignores suspension and recovers more slowly', () => {
