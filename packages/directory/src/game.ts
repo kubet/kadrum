@@ -34,9 +34,31 @@ if (stage && button && player) {
     event.preventDefault();
     history.back();
   });
+  const aperture = document.querySelector<HTMLElement>('.game .cover')!;
+  const enter = () => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const box = aperture.getBoundingClientRect();
+    const bounds = player.getBoundingClientRect();
+    if (!box.width || box.bottom <= 0 || box.top >= bounds.height) return;
+    // Keep the frame at its final size from the start. Only its window grows.
+    const maskImage = getComputedStyle(aperture).maskImage;
+    const windowAt = (scale: number) => ({
+      maskImage, maskRepeat: 'no-repeat',
+      maskSize: `${box.width * scale}px ${box.height * scale}px`,
+      maskPosition: `${box.left - box.width * (scale - 1) / 2}px ${box.top - box.height * (scale - 1) / 2}px`,
+    });
+    const zoom = 2.6 * Math.max(bounds.width / box.width, bounds.height / box.height);
+    const timing = { duration: 640, easing: 'cubic-bezier(.5,0,.29,1)' };
+    const scales = [1, 1.48, zoom];
+    const rim = aperture.parentElement!.animate(scales.map((scale) => ({ transform: `scale(${scale})` })), timing);
+    const opening = player.animate(scales.map(windowAt), timing);
+    player.animate([{ opacity: 0 }, { opacity: 0, offset: .5 }, { opacity: 1, offset: .65 }, { opacity: 1 }], timing);
+    opening.oncancel = () => rim.cancel();
+  };
   const launch = () => {
     if (player.open) return;
     player.showModal();
+    enter();
     loading.hidden = false;
     track(id, 'launch', build);
     let continued: ReturnType<typeof setTimeout> | undefined;
@@ -77,6 +99,7 @@ if (stage && button && player) {
     addEventListener('blur', () => { if (!document.hasFocus()) session.control('pause'); }, { signal });
     addEventListener('focus', () => session.control('resume'), { signal });
     player.addEventListener('close', () => {
+      for (const animation of player.getAnimations()) animation.cancel();
       if (document.fullscreenElement) void document.exitFullscreen();
       controller.abort();
       clearTimeout(continued);

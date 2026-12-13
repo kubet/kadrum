@@ -240,8 +240,9 @@ dialog::backdrop{background:#0d0b09f5}
 .lightbox img{height:auto;max-height:76dvh;object-fit:contain}
 .lightbox-bar{justify-content:space-between;padding:14px}
 .player{height:100%;width:100%;max-width:none;max-height:none;margin:0;overflow:hidden}
+body:has(.player[open]) :is(header,.game-head,.gallery,dl,.releases,.address){visibility:hidden}
+body:has(.player[open]) .feature-media .cover::after{display:none}
 .player::backdrop{background:transparent}
-.fly-through{position:absolute;pointer-events:none;z-index:2}
 .viewport{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%;background:#090808}
 .player-bar{display:grid;grid-template-columns:1fr minmax(0,2fr) 1fr;align-items:center;padding:env(safe-area-inset-top) max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));color:var(--muted);font-size:14px}
 .player-bar button{min-height:48px;justify-self:start;font-weight:540}
