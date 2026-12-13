@@ -148,9 +148,19 @@ main:has(#results:not([hidden])) .heading{display:none}
 .grid{--columns:4;--gutter:20px;display:flex;justify-content:center;flex-wrap:wrap;gap:36px var(--gutter);max-width:1150px;margin:auto}
 .grid li{width:calc((100% + var(--gutter)) / var(--columns) - var(--gutter))}
 .card{display:block;text-align:center}
-.card .portal{background:url(/assets/threshold.webp) center/100% 100%;filter:drop-shadow(0 4px 8px #0e080695)}
-.card .cover{aspect-ratio:1.75;mask:url(/assets/opening.webp) center/100% 100%}
-.card .cover img[data-cover]{scale:1.15}
+.card .portal{--cut:0;filter:drop-shadow(0 4px 8px #0e080695)}
+li:nth-child(4n+2) .portal{--cut:1}
+li:nth-child(4n+3) .portal{--cut:2}
+li:nth-child(4n+4) .portal{--cut:3}
+.card .cover,.card .portal::before{mask:url(/assets/finds.webp) calc(var(--cut) * 100% / 3) 0/400% 100% no-repeat}
+.card .portal::before{
+  content:'';position:absolute;inset:-1.5%;background:linear-gradient(115deg,#814021,#ffb464 20%,#73351c 46%,#3b1b16 81%,#cb762e)
+}
+.card .cover{aspect-ratio:1.75}
+.card .cover img[data-cover]{scale:1.18}
+@media(min-width:876px){
+  .feature+.row li:is(:first-child,:last-child){margin-top:-26px}
+}
 .card strong{display:block;font:600 clamp(19px,1.9vw,26px)/1.25 var(--serif);margin:10px 0 0;letter-spacing:-.024em;text-shadow:0 2px 5px #160a08}
 .card:hover strong,.card:focus-visible strong,.row h2 a:hover{color:var(--sun)}
 .card:hover .portal,.card:focus-visible .portal,.gallery a:hover{filter:brightness(1.14)}
