@@ -53,7 +53,7 @@ function layout(title: string, body: string, options: Page = {}) {
 <body><a class="skip" href="#main">Skip to content</a>
 <div class="wall" aria-hidden="true"><div class="torch"></div></div>
 <header><a class="brand" aria-label="Kadrum" href="/">${mark}${lettering}</a><nav aria-label="Main">${nav}</nav>
-<label class="search">${glyph('search')}<input type="search" aria-label="Search games" placeholder="Search games" autocomplete="off" aria-keyshortcuts="/"><kbd>/</kbd></label></header>
+<div class="search"><label for="query">${glyph('search')}</label><input id="query" type="search" aria-label="Search games" placeholder="Search games" autocomplete="off" aria-keyshortcuts="/"><kbd>/</kbd><button type="button" aria-label="Clear search">${glyph('close')}</button></div></header>
 <main id="main"><div class="heading">${options.heading ?? `<h1>${esc(title)}</h1>`}</div>
 <section id="results" hidden><h2>Search results</h2><div role="status">${state('Loading games.')}</div><ul class="grid"></ul></section>
 <div id="content">${body}</div></main><script type="module" src="/assets/client.js"></script>${options.player ? '<script type="module" src="/assets/game.js"></script>' : ''}</body></html>`;
@@ -156,7 +156,7 @@ export function listingPage(all: Card[], origin: string, category?: Category) {
 }
 
 export function libraryPage() {
-  return layout('Library', `<div id="library" aria-busy="true"><div role="status">${state('Loading games.')}<a class="button primary" href="/">Find a game</a></div><p hidden>Played on this device</p><ul class="grid"></ul></div>
+  return layout('Library', `<div id="library" aria-busy="true"><div role="status">${state('Loading games.', '<div class="camp" aria-hidden="true"></div>')}<a class="button primary" href="/">Find a game ${glyph('arrow')}</a></div><p hidden>Played on this device</p><ul class="grid"></ul></div>
 <noscript>Enable JavaScript to see games played on this device.</noscript>
 <section class="install"><h2>${glyph('install')}Install a game</h2><p>Choose <strong>Open as app</strong> on a game’s page. In the new tab, choose <strong>Install</strong> or <strong>Add to Home Screen</strong> from the browser’s menu if offered.</p></section>`, { section: 'library' });
 }
@@ -173,7 +173,7 @@ npx kadrum check my-game --profile kadrum,pwa --run --play</pre>
 }
 
 export function notFoundPage(message: string) {
-  return layout('Not found', `<section class="missing">${mark}<h1>404</h1><p>${esc(message)}</p><a class="button primary" href="/">Back to Store</a></section>`, { heading: '' });
+  return layout('Not found', `<section class="missing"><div class="night"><div>${mark}</div></div><h1>404</h1><p>${esc(message)}</p><a class="button primary" href="/">${glyph('back')}Back to Store</a></section>`, { heading: '' });
 }
 
 function gallery(c: Creation, shots: string[]) {

@@ -161,14 +161,21 @@ async function search() {
 }
 input.addEventListener('focus', games);
 input.addEventListener('input', search);
+function clearSearch() {
+  input.value = '';
+  void search();
+}
+document.querySelector('.search button')!.addEventListener('click', () => {
+  clearSearch();
+  input.focus();
+});
 document.addEventListener('keydown', (e) => {
   if (e.key === '/' && e.target !== input && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('dialog[open]')) {
     e.preventDefault();
     input.focus();
   }
   if (e.key === 'Escape' && e.target === input) {
-    input.value = '';
-    void search();
+    clearSearch();
     input.blur();
   }
 });

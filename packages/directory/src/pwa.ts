@@ -7,11 +7,12 @@ export const themeColor = rock;
 
 const icons = [192, 512].map((size) => ({ src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png', purpose: 'any maskable' }));
 const stone = ['wall', 'traces', 'herd', 'opening', 'threshold', 'grain', 'seal', 'signs'].map((name) => `/assets/${name}.webp`);
+const scenes = ['camp', 'night'].map((name) => `/assets/${name}.webp`);
 const previous = ['basalt', 'sill', 'window'].map((name) => `/assets/${name}.webp`);
 const font = '/assets/spectral.woff2';
 const shell = ['/', '/assets/style.css', '/assets/client.js', font, ...stone, '/manifest.webmanifest', '/icon.svg'];
 // Don't download the large install icons or the player just to browse.
-const onDemand = ['/assets/game.js', '/games', ...icons.map(({ src }) => src)];
+const onDemand = ['/assets/game.js', '/games', ...scenes, ...icons.map(({ src }) => src)];
 const worker = String.raw`const CACHE = 'kadrum-directory-shell-v6';
 const SHELL = ${JSON.stringify(shell)};
 const ON_DEMAND = ${JSON.stringify(onDemand)};
@@ -78,7 +79,7 @@ export async function pwaAssets(css: string) {
     assets.set(src, asset('image/png', await readFile(new URL(`./brand${src}`, import.meta.url))));
   }
   assets.set('/preview.jpg', asset('image/jpeg', await readFile(new URL('./brand/preview.jpg', import.meta.url))));
-  await Promise.all([...stone, ...previous].map(async (src) => {
+  await Promise.all([...stone, ...scenes, ...previous].map(async (src) => {
     const body = await readFile(new URL(`./brand/${src.slice('/assets/'.length)}`, import.meta.url));
     assets.set(src, asset('image/webp', body));
   }));
