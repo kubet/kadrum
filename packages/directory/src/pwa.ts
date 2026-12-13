@@ -6,14 +6,14 @@ import { favicon, rock } from './brand.js';
 export const themeColor = rock;
 
 const icons = [192, 512].map((size) => ({ src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png', purpose: 'any maskable' }));
-const stone = ['wall', 'traces', 'herd', 'opening', 'threshold', 'grain', 'seal', 'signs', 'finds'].map((name) => `/assets/${name}.webp`);
+const stone = ['wall', 'wall-phone', 'traces', 'herd', 'opening', 'threshold', 'grain', 'seal', 'signs', 'finds'].map((name) => `/assets/${name}.webp`);
 const scenes = ['camp', 'night'].map((name) => `/assets/${name}.webp`);
 const previous = ['basalt', 'sill', 'window'].map((name) => `/assets/${name}.webp`);
 const font = '/assets/spectral.woff2';
 const shell = ['/', '/assets/style.css', '/assets/client.js', font, ...stone, '/manifest.webmanifest', '/icon.svg'];
 // Don't download the large install icons or the player just to browse.
 const onDemand = ['/assets/game.js', '/games', ...scenes, ...icons.map(({ src }) => src)];
-const worker = String.raw`const CACHE = 'kadrum-directory-shell-v6';
+const worker = String.raw`const CACHE = 'kadrum-directory-shell-v7';
 const SHELL = ${JSON.stringify(shell)};
 const ON_DEMAND = ${JSON.stringify(onDemand)};
 self.addEventListener('install', event => {

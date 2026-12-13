@@ -8,6 +8,11 @@ const signs: Record<Category, number> = {
   rpg: 10, card: 11, word: 12, music: 13, casual: 14,
 };
 
+// Older iOS accepts the prefixed spelling only. Keep image URLs independent
+// of variable positions so changing a pose never reloads the mask.
+const mask = (value: string, property = 'mask') => `-webkit-${property}:${value};${property}:${value}`;
+const position = (value: string) => mask(value, 'mask-position');
+
 export const CSS = `
 @font-face{
   font-family:Spectral;font-style:normal;font-weight:600;font-display:swap;
@@ -21,7 +26,7 @@ export const CSS = `
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body,h1,h2,p,ul,figure,dl,dd{margin:0}
-body{overflow-wrap:anywhere;isolation:isolate;min-height:100vh;overflow-x:clip}
+body{position:relative;overflow-wrap:anywhere;isolation:isolate;min-height:100vh;min-height:100dvh;overflow-x:clip}
 ul{list-style:none;padding:0}
 a{color:inherit;text-decoration:none}
 a:hover,button:hover{color:white}
@@ -50,7 +55,7 @@ body::before{content:'';height:100%;background:url(/assets/grain.webp);opacity:.
 /* Move a small pool of light, counter-moving the drawing to keep it on the rock. */
 .torch{
   --x:0px;--y:0px;position:absolute;left:-230px;top:-230px;width:460px;height:460px;overflow:hidden;
-  transform:translate(var(--x),var(--y));mix-blend-mode:screen;mask-image:radial-gradient(closest-side,black,transparent)
+  transform:translate(var(--x),var(--y));mix-blend-mode:screen;${mask('radial-gradient(closest-side,black,transparent)', 'mask-image')}
 }
 .torch::before{width:100cqw;height:100cqh;transform:translate(calc(230px - var(--x)),calc(230px - var(--y)))}
 .torch::after{content:'';position:absolute;inset:0;background:#ff720421}
@@ -102,7 +107,8 @@ main:has(#results:not([hidden])) .heading{display:none}
 .feature,.game{text-align:center;position:relative}
 .feature-media{display:block;position:relative;margin:-18px auto 0;width:min(74vw,1050px);aspect-ratio:2.33}
 .feature-media .portal{height:100%;background:url(/assets/threshold.webp) center/100% 100%}
-.feature-media .cover{height:100%;aspect-ratio:auto;mask:url(/assets/opening.webp) center/100% 100%}
+.feature-media .cover{height:100%;aspect-ratio:auto}
+.feature-media .cover,.night div{${mask('url(/assets/opening.webp) center/100% 100% no-repeat')}}
 .feature-media .cover::after{content:'';position:absolute;inset:0;background:linear-gradient(transparent 46%,#170d0a8c 70%,#1b0d0bfa 94%)}
 .feature-body,.game-head{position:relative;margin:max(-130px,-9.6vw) auto 0;text-shadow:0 2px 6px #100906,0 1px 14px #100906;pointer-events:none}
 .feature-body a,.game-head :is(a,button){pointer-events:auto}
@@ -124,13 +130,16 @@ main:has(#results:not([hidden])) .heading{display:none}
 .warning{color:#ffcca2}
 
 /* Gait and travel are independent: hold each drawing, move the group. */
-.crossing{position:relative;overflow:hidden;pointer-events:none;padding-top:30px;margin:-146px auto 0;mask-image:linear-gradient(90deg,transparent,#000 5% 95%,transparent);z-index:-1}
+.crossing{position:relative;overflow:hidden;pointer-events:none;padding-top:30px;margin:-146px auto 0;z-index:-1;
+  ${mask('linear-gradient(90deg,transparent,#000 5% 95%,transparent)', 'mask-image')}
+}
 .procession{position:relative;width:100%;aspect-ratio:7.8;min-height:132px}
 .herd{position:absolute;inset:0}
 .herd+.herd{left:100%;right:-100%}
 .herd i{
   position:absolute;display:block;aspect-ratio:134/112;width:var(--size);background:linear-gradient(145deg,#ffc170,#e86b29);
-  mask:url(/assets/herd.webp) calc(var(--pose) * 100% / 7) var(--y,0%) / 800% 200% repeat-x luminance
+  ${mask('url(/assets/herd.webp) 0 0/800% 200% repeat-x')};
+  ${position('calc(var(--pose) * 100% / 7) var(--y,0%)')}
 }
 .herd i:nth-child(1){--size:13%;--y:100%;--pose:7;left:1%;bottom:10%}
 .herd i:nth-child(2){--size:9%;--pose:2;left:17%;bottom:35%;opacity:.65}
@@ -140,7 +149,7 @@ main:has(#results:not([hidden])) .heading{display:none}
 .herd i:nth-child(6){--size:9%;--pose:5;left:69%;bottom:30%;opacity:.68}
 .herd i:nth-child(7){--size:15%;--pose:7;left:81%;bottom:9%}
 @keyframes run{from{transform:translateX(-100%)}to{transform:none}}
-@keyframes stride{to{mask-position:calc((var(--pose) + 8) * 100% / 7) var(--y,0%)}}
+@keyframes stride{to{${position('calc((var(--pose) + 8) * 100% / 7) var(--y,0%)')}}}
 @media(prefers-reduced-motion:no-preference){
   .procession{animation:run 4.8s linear both}
   .herd i{animation:stride .6s steps(8) 8 both}
@@ -162,7 +171,10 @@ main:has(#results:not([hidden])) .heading{display:none}
 li:nth-child(4n+2) .portal{--cut:1}
 li:nth-child(4n+3) .portal{--cut:2}
 li:nth-child(4n+4) .portal{--cut:3}
-.card .cover,.card .portal::before{mask:url(/assets/finds.webp) calc(var(--cut) * 100% / 3) 0/400% 100% no-repeat}
+.card .cover,.card .portal::before{
+  ${mask('url(/assets/finds.webp) 0 0/400% 100% no-repeat')};
+  ${position('calc(var(--cut) * 100% / 3) 0')}
+}
 .card .portal::before{
   content:'';position:absolute;inset:-1.5%;background:linear-gradient(115deg,#814021,#ffb464 20%,#73351c 46%,#3b1b16 81%,#cb762e)
 }
@@ -178,9 +190,9 @@ li:nth-child(4n+4) .portal{--cut:3}
 /* Painted landmarks, then small groups of games, not empty shelves. */
 .animal{
   display:block;width:135px;aspect-ratio:192/140;background:linear-gradient(135deg,#ffcc82,#d36328);
-  mask:url(/assets/signs.webp) no-repeat 0 0/500% 300% luminance
+  ${mask('url(/assets/signs.webp) no-repeat 0 0/500% 300%')}
 }
-${Object.entries(signs).map(([name, index]) => `[data-sign=${name}]{mask-position:${index % 5 * 25}% ${Math.floor(index / 5) * 50}%}`).join('')}
+${Object.entries(signs).map(([name, index]) => `[data-sign=${name}]{${position(`${index % 5 * 25}% ${Math.floor(index / 5) * 50}%`)}}`).join('')}
 .heading .animal{margin:0 auto 10px}
 .categories{max-width:860px;margin:auto;display:flex;justify-content:center;flex-wrap:wrap;gap:42px}
 .categories li{width:calc(33.333% - 28px)}
@@ -193,7 +205,7 @@ a:hover .animal,a:focus-visible .animal{background:var(--sun)}
 .trail{max-width:1080px;margin:80px auto 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:84px 40px;position:relative}
 .trail::before{
   content:'';position:absolute;inset:-72px calc(-1 * var(--gap));pointer-events:none;z-index:-1;
-  background:url(/assets/wall.webp) center/100% 100%;opacity:.39;mask-image:radial-gradient(ellipse 52% 62%,black,transparent)
+  background:url(/assets/wall.webp) center/100% 100%;opacity:.39;${mask('radial-gradient(ellipse 52% 62%,black,transparent)', 'mask-image')}
 }
 .trail .row{display:flex;justify-content:center;align-items:center;margin:0;gap:24px}
 .trail .row:only-child{grid-column:1/-1}
@@ -230,9 +242,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:16px 20px;font-size:14px
 .state p,.missing p{color:var(--sand);font-size:18px;text-wrap:balance}
 .state svg{width:88px;height:88px;color:var(--ochre);filter:drop-shadow(0 3px 1px #080501) drop-shadow(0 0 26px #ff741665)}
 .night{width:min(90vw,700px);aspect-ratio:944/433;background:url(/assets/threshold.webp) center/100% 100%}
-.night div{
-  position:relative;height:100%;background:url(/assets/night.webp) center/100% 100%;mask:url(/assets/opening.webp) center/100% 100%
-}
+.night div{position:relative;height:100%;background:url(/assets/night.webp) center/100% 100%}
 .night svg{position:absolute;width:15%;height:auto;left:42.5%;bottom:29%;color:#ffe095;filter:drop-shadow(0 2px 2px #190b16aa)}
 .missing h1{font-size:clamp(60px,8vw,104px);margin-top:max(-68px,-9vw);position:relative;text-shadow:0 2px 6px #100906}
 .missing .button{margin-top:12px}
@@ -294,7 +304,13 @@ body:has(.player[open]) .feature-media .cover::after{display:none}
 @media(max-width:640px){
   nav{justify-content:space-between;gap:6px}nav a{font-size:12px;gap:3px;flex-direction:column;justify-content:center;min-height:57px}nav svg{width:24px;height:24px}
   .brand{gap:7px}.search{height:40px;gap:6px}
-  .wall{height:702px;background-size:177% 98%,auto 80%;background-position:center top;background-repeat:no-repeat;mask-image:linear-gradient(#0003,#0005 14%,#000 29% 42%,#0007 65%,transparent 86%)}
+  .wall{
+    height:702px;
+    background:radial-gradient(ellipse 42% 26% at 50% 70%,#1d100eeb,#1d100eb0 40%,transparent) center top/177% 98% no-repeat,
+      url(/assets/wall-phone.webp) center top/auto 80% no-repeat
+  }
+  /* Fade the rock and torch together without rasterizing a masked wall. */
+  .wall::after{content:'';position:absolute;inset:0;background:linear-gradient(#110e10cc,#110e10aa 14%,transparent 29% 42%,#110e1088 65%,#110e10 86%)}
   .wall::before,.torch::before{background-size:100% 55%;background-position:center 73%;background-repeat:no-repeat}
   .wall::before{opacity:.18}
   .feature-media{aspect-ratio:1.54;margin-top:-8px}
