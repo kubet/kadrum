@@ -42,6 +42,10 @@ it('prints a short usage error and exits before touching files or publishing', (
     [['check', '--url', 'not-a-url'], '--url'],
     [['shots', '--at', '2,,4'], '--at'],
     [['shots', '--count', 'NaN'], '--count'],
+    [['shots', '--viewport', '844x390'], '--output'],
+    [['shots', '--output', 'previews', '--save-to', 'public'], '--save-to'],
+    [['shots', '--output', 'previews', '--viewport', '844x0'], '--viewport'],
+    [['shots', '--output', 'previews', '--viewport', '844x390', '--input', '0:down:844:0'], '844x390'],
     [['publish', 'missing', '--verse', 'game', '--directory', 'invalid'], 'one publishing target'],
   ] as const) {
     const r = cli(...args);

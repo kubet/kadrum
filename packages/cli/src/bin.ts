@@ -33,6 +33,9 @@ ${runtime}`,
     --at 5,1.5,60          Seconds in listing order, cover first; or --count 1..6 for distinct frames
     --input <sequence>     Timed actions after start: 0:down:640:360,0.5:move:800:360,1:up,2:press:Space
     --save-to <dir>        Also save frames and listing order to a matching static source folder
+    --output <dir>         Write previews only; leave listing and covers alone
+    --viewport 844x390     Preview width x height in pixels (requires --output)
+    --touch                Enable touch and tap to start
     --format webp|png      Default: webp
 ${timeout}`,
     `pwa [dir]                Add missing icons, manifest and head tags; refresh sw.js after edits
@@ -75,6 +78,9 @@ const args = () => parseArgs({
     at: { type: 'string' },
     input: { type: 'string' },
     'save-to': { type: 'string' },
+    output: { type: 'string' },
+    viewport: { type: 'string' },
+    touch: { type: 'boolean' },
     'refresh-icons': { type: 'boolean' },
     count: { type: 'string' },
     format: { type: 'string' },
@@ -210,17 +216,20 @@ async function main(): Promise<number> {
         ...(at && { at }),
         ...(o.input !== undefined && { input: o.input }),
         ...(o['save-to'] !== undefined && { saveTo: o['save-to'] }),
+        ...(o.output !== undefined && { output: o.output }),
+        ...(o.viewport !== undefined && { viewport: o.viewport }),
+        ...(o.touch && { touch: true }),
         ...(o.count !== undefined && { count: Number(o.count) }),
         ...(o.format && { format: o.format }),
       });
       if (o.json) return print(r), 0;
       print(`wrote   ${r.files.join(', ')}${r.skipped ? `  (${r.skipped} near-identical frame${r.skipped === 1 ? '' : 's'} skipped)` : ''}`);
-      print('updated kadrum.json "screenshots"');
+      if (!o.output) print('updated kadrum.json "screenshots"');
       if (o['save-to']) print(`saved   frames and listing in ${o['save-to']} for future builds`);
       if (!r.gameplayStart) print('note    generic input did not reach gameplay-start: look at the screenshots before publishing.');
       if (r.stopped) print(`note    ${r.stopped}`);
       else if (r.skipped) print('note    Use --at with --input to pick moments during play.');
-      print(`next    Review the frames. The first is the cover. Then run:\n        kadrum pwa ${target}\n        ${verify}`);
+      if (!o.output) print(`next    Review the frames. The first is the cover. Then run:\n        kadrum pwa ${target}\n        ${verify}`);
       return 0;
     }
     case 'digest': {

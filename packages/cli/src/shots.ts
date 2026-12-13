@@ -6,7 +6,7 @@ import { changedFraction, decodePng, type Pixels } from './png.js';
 import { readManifest } from './read-manifest.js';
 import { startPlay, waitForReady, withGame } from './run.js';
 
-const viewport = { width: 1280, height: 720 };
+const listingSize = { width: 1280, height: 720 };
 
 export interface ShotsOptions {
   /** Distinct frames to keep, from 1 to 6. Default 3. */
@@ -19,6 +19,12 @@ export interface ShotsOptions {
   input?: string;
   /** Also save to the static folder copied into the export by a build. Requires the same game id. */
   saveTo?: string;
+  /** Write previews here instead of changing the listing or its images. */
+  output?: string;
+  /** Preview dimensions in CSS pixels, e.g. 844x390. */
+  viewport?: string;
+  /** Emulate touch capability and use a tap to start. */
+  touch?: boolean;
   format?: 'webp' | 'png';
   timeoutMs?: number;
 }
@@ -37,7 +43,7 @@ interface Control {
   apply(page: Page): Promise<void>;
 }
 
-function controls(input: string): Control[] {
+function controls(input: string, viewport: typeof listingSize): Control[] {
   const sequence: Control[] = [];
   for (const token of input.split(',')) {
     const [seconds, action, ...args] = token.split(':').map((s) => s.trim());
@@ -49,7 +55,7 @@ function controls(input: string): Control[] {
     } else if (action === 'click' || action === 'down' || action === 'move') {
       const x = Number(args[0]), y = Number(args[1]);
       if (args.length !== 2 || !args[0] || !args[1] || !(x >= 0 && x < viewport.width && y >= 0 && y < viewport.height)) {
-        throw new Error(`Invalid --input "${token}". Use ${action}:x:y in the 1280x720 viewport.`);
+        throw new Error(`Invalid --input "${token}". Use ${action}:x:y in the ${viewport.width}x${viewport.height} viewport.`);
       }
       sequence.push({ ms, async apply(page) {
         if (action === 'click') return page.mouse.click(x, y);
@@ -67,7 +73,7 @@ function controls(input: string): Control[] {
 }
 
 /** Drive startup animations and timers too, without letting slow rendering advance the clock. */
-async function begin(page: Page, gameUrl: string, host: string, timeout: number, protocol: boolean) {
+async function begin(page: Page, gameUrl: string, host: string, timeout: number, protocol: boolean, touch: boolean) {
   await page.clock.install();
   await page.clock.pauseAt(Date.now() + 1000);
   // The host module must have created the timeline before we poll it. Its game
@@ -80,11 +86,13 @@ async function begin(page: Page, gameUrl: string, host: string, timeout: number,
     // centre-click fallback probe for exports without a protocol version.
     const { hello, ready } = await waitForReady(page, timeout, protocol ? timeout : Math.min(timeout, 1000));
     if (hello === null) {
-      await page.mouse.click(viewport.width / 2, viewport.height / 2);
+      const { width, height } = page.viewportSize()!;
+      if (touch) await page.touchscreen.tap(width / 2, height / 2);
+      else await page.mouse.click(width / 2, height / 2);
       return false;
     }
     if (ready === null) throw new Error('Game connected but did not send ready. Call ready() when input works.');
-    if (!await startPlay(page, gameUrl)) throw new Error('No gameplay-start. Start on a click or key and signal gameplayStart() before taking screenshots.');
+    if (!await startPlay(page, gameUrl, touch)) throw new Error('No gameplay-start. Start on a click or key and signal gameplayStart() before taking screenshots.');
     return true;
   }
   async function tick() {
@@ -118,7 +126,18 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
   }
   if (!Number.isInteger(count) || count < 1 || count > MAX_SCREENSHOTS) throw new Error(`--count must be an integer from 1 to ${MAX_SCREENSHOTS}.`);
   if (!Number.isFinite(spanMs) || spanMs <= 0) throw new Error('spanMs must be positive.');
-  const input = options.input === undefined ? [] : controls(options.input);
+  const { output, touch = false } = options;
+  if (output === '' || (output && options.saveTo !== undefined)) throw new Error('Give --output a preview directory, without --save-to.');
+  let viewport = listingSize;
+  if (options.viewport !== undefined) {
+    if (!output) throw new Error('Custom --viewport requires --output so listing covers stay 1280x720.');
+    const size = /^([1-9]\d*)x([1-9]\d*)$/.exec(options.viewport);
+    if (!size || !size.slice(1).every(n => Number(n) >= 8 && Number(n) <= 4096)) {
+      throw new Error('Use --viewport WIDTHxHEIGHT, 8 to 4096 pixels per side, e.g. 844x390.');
+    }
+    viewport = { width: Number(size[1]), height: Number(size[2]) };
+  }
+  const input = options.input === undefined ? [] : controls(options.input, viewport);
   // Play forward once, but save each capture in its requested listing slot.
   const schedule = at?.map((ms, slot) => ({ ms, slot })).sort((a, b) => a.ms - b.ms);
   const source = await readManifest(dir);
@@ -139,8 +158,8 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
   let skipped = 0;
   let stopped: string | undefined;
   const gameplayStart = await withGame({ dir, entry }, async (browser, gameUrl, host) => {
-    const page = await browser.newPage({ viewport });
-    const started = await begin(page, gameUrl, host, timeoutMs, !!source.manifest.kadrum);
+    const page = await browser.newPage({ viewport, hasTouch: touch });
+    const started = await begin(page, gameUrl, host, timeoutMs, !!source.manifest.kadrum, touch);
     const game = page.mainFrame().childFrames()[0]!;
     const cdp = await page.context().newCDPSession(page);
     const previous: Pixels[] = [];
@@ -194,6 +213,13 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
     }
     return started;
   });
+
+  if (output) {
+    const files = frames.map((_, i) => join(output, `${viewport.width}x${viewport.height}-${i + 1}.${format}`));
+    await mkdir(output, { recursive: true });
+    for (const [i, frame] of frames.entries()) await writeFile(files[i]!, frame);
+    return { files, skipped, gameplayStart, ...(stopped && { stopped }) };
+  }
 
   // Capture once, preserve each manifest's own metadata and formatting.
   const files = frames.map((_, i) => `screenshots/${i + 1}.${format}`);

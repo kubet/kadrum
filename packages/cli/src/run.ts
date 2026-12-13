@@ -167,17 +167,18 @@ export async function waitForReady(page: Page, timeout: number, helloTimeout = t
 }
 
 /** Stop on the first successful action: the next key may pause, fire, or end a round. */
-export async function startPlay(page: Page, gameUrl: string) {
+export async function startPlay(page: Page, gameUrl: string, touch = false) {
   if (await page.evaluate(() => (globalThis as HarnessWindow).__kadrum.timeline.some(e => e.stage === 'gameplay-start'))) return true;
   const frame = page.frames().find((f) => f.url().startsWith(gameUrl.split('#')[0]!));
   const start = frame?.getByText(/^\s*(click|tap|press)?\s*(to\s+)?(start|play|begin|continue)\b/i).first();
   const started = async () => await stageAt(page, 'gameplay-start', 350) !== null;
   if (start && await start.isVisible().catch(() => false)) {
-    await start.click({ timeout: 1000 }).catch(() => {});
+    await start[touch ? 'tap' : 'click']({ timeout: 1000 }).catch(() => {});
     if (await started()) return true;
   }
   const { width, height } = page.viewportSize() ?? { width: 1280, height: 720 };
-  await page.mouse.click(width / 2, height / 2);
+  if (touch) await page.touchscreen.tap(width / 2, height / 2);
+  else await page.mouse.click(width / 2, height / 2);
   if (await started()) return true;
   for (const key of PLAY_KEYS) {
     await page.keyboard.press(key);

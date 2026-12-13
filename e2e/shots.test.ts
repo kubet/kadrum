@@ -75,6 +75,36 @@ it('captures the player and falling blocks from a real canvas game before the fi
   }
 });
 
+it('captures a touch viewport with a tap, without changing covers or the manifest', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kadrum-preview-'));
+  try {
+    await cp(fileURLToPath(new URL('../examples/canvas-game', import.meta.url)), dir, { recursive: true });
+    const listing = await readFile(join(dir, 'kadrum.json'), 'utf8');
+    await writeFile(join(dir, 'index.html'), `<!doctype html><body><script type="module">
+      import { kadrum } from './kadrum.min.js';
+      const game = kadrum();
+      onpointerdown = e => {
+        if (e.pointerType === 'touch' && navigator.maxTouchPoints && innerWidth === 844 && innerHeight === 390) {
+          document.body.style.background = 'lime';
+          game.gameplayStart();
+        }
+      };
+      game.ready();
+    </script>`);
+    const output = join(dir, 'previews');
+    const r = await shots(dir, { output, viewport: '844x390', touch: true, at: [100], format: 'png' });
+    expect(r.gameplayStart).toBe(true);
+    expect(r.files).toEqual([join(output, '844x390-1.png')]);
+    const png = await readFile(r.files[0]!);
+    expect(pngSize(png)).toEqual({ width: 844, height: 390 });
+    expect(Array.from(decodePng(png).rgba.slice(0, 3))).toEqual([0, 255, 0]);
+    expect(await readFile(join(dir, 'kadrum.json'), 'utf8')).toBe(listing);
+    await expect(readFile(join(dir, 'screenshots/1.png'))).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 it('kadrum shots --at: WebP by default, one frame per requested moment, older numbered files replaced', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kadrum-shots-'));
   await cp(fileURLToPath(new URL('../examples/canvas-game', import.meta.url)), dir, { recursive: true });
