@@ -93,3 +93,90 @@ test('walk eye follows slopes, stops bobbing against a wall and never walks up t
   expect(c.y).toBeCloseTo(3.8, 6);
   expect(c.z).toBeCloseTo(0);
 });
+
+test('walking eases normalized input and release independently, with a symmetric look limit', () => {
+  const c = firstPerson({ run: 3.25, ease: { start: .095, stop: .065 }, pitchLimit: 1.2 });
+  c.step(.095, { x: 1, y: 1 }, { x: 0, y: 2 });
+  const speed = 3.25 * (1 - Math.exp(-1));
+  expect(c.x).toBeCloseTo(speed * .095 / Math.SQRT2, 8);
+  expect(c.z).toBeCloseTo(-c.x, 8);
+  expect(c.pitch).toBe(1.2);
+  const x = c.x;
+  c.step(.065, still, { x: 0, y: -3 });
+  expect(c.x - x).toBeCloseTo(speed * Math.exp(-1) * .065 / Math.SQRT2, 8);
+  expect(c.pitch).toBe(-1.2);
+});
+
+test('only the eye eases over stairs; placing the walker resets height and momentum', () => {
+  let floor = 2;
+  const c = firstPerson({ height: 1.6, groundFollow: 15, bob: 0, collide(next) { next.y = floor; } });
+  c.step(1 / 15, forward);
+  expect(c.feet.y).toBe(2);
+  expect(c.y).toBeCloseTo(1.6 + 2 * (1 - Math.exp(-1)), 8);
+  floor = 5;
+  c.place({ ...origin, y: floor, pitch: .2 });
+  expect(c.y).toBeCloseTo(6.6);
+  c.step(.01);
+  expect(c.feet).toEqual({ x: 0, y: floor, z: 0 });
+  expect(c.y).toBeCloseTo(6.6);
+});
+
+test('bob can be disabled mid-stride, stop kills drift and lift, and placement resets stride', () => {
+  const c = firstPerson({ height: 1.6, run: 4, acceleration: 40, stride: 4, bob: .018 });
+  c.step(1.125, forward);
+  expect(c.y).toBeCloseTo(1.618, 6);
+  c.bob = 0;
+  c.step(.01, forward);
+  expect(c.y).toBe(1.6);
+  c.bob = .018;
+  c.step(.01, forward);
+  expect(c.y).toBeGreaterThan(1.61);
+  const z = c.z;
+  c.stop();
+  expect(c.y).toBe(1.6);
+  c.step(.01);
+  expect(c.z).toBe(z);
+  c.place({ ...origin, pitch: 0 });
+  c.step(.25, forward);
+  expect(c.y).toBeCloseTo(1.6, 8);
+});
+
+test('alignment owns the view and feet through the final frame and turns across north by the short arc', () => {
+  let contacts = 0;
+  const c = firstPerson({ height: 1.6, groundFollow: 2, yaw: Math.PI - .1, collide() { contacts++; } });
+  const goal = { x: 8, y: 4, z: -8, yaw: -Math.PI + .1, pitch: .4 };
+  c.align(goal, .32);
+  goal.x = 0;
+  c.step(.16, forward, forward);
+  expect(c.aligning).toBe(true);
+  expect(c.feet).toEqual({ x: 7, y: 3.5, z: -7 });
+  expect(c.y).toBeCloseTo(5.1);
+  expect(c.yaw).toBeCloseTo(Math.PI + .075);
+  expect(c.pitch).toBeCloseTo(.35);
+  c.step(.2, forward, forward);
+  expect(c.aligning).toBe(false);
+  expect(c.feet).toEqual({ x: 8, y: 4, z: -8 });
+  expect(c.yaw).toBeCloseTo(Math.PI + .1);
+  expect(c.pitch).toBeCloseTo(.4);
+  expect(contacts).toBe(0);
+  c.step(.01, forward);
+  expect(contacts).toBe(1);
+  expect(c.z).toBeGreaterThan(-8);
+});
+
+test('stopping an alignment holds the current pose, while zero duration snaps immediately', () => {
+  const c = firstPerson({ height: 1.6 });
+  c.step(.2, forward);
+  const goal = { ...origin, x: 3, y: 2, pitch: .25 };
+  c.align(goal, 1);
+  c.step(.25);
+  const here = { ...c.feet };
+  c.stop();
+  c.step(.01);
+  expect(c.feet).toEqual(here);
+  expect(c.aligning).toBe(false);
+  c.align(goal, 0);
+  expect(c.aligning).toBe(false);
+  expect(c).toMatchObject({ ...goal, y: 3.6 });
+  expect(c.feet.y).toBe(2);
+});

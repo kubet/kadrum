@@ -10,9 +10,11 @@ const zero = { x: 0, y: 0 };
 
 export interface Motion {
   walk?: number; run?: number; sprint?: number; acceleration?: number; brake?: number; turnRate?: number;
+  /** Exponential time constants in seconds, instead of linear acceleration and braking. */
+  ease?: { start: number; stop: number };
 }
 export interface Stride { walk?: boolean; sprint?: boolean; face?: number }
-export function character({ walk = 1.3, run = 2.15, sprint = 3.65, acceleration = 9, brake = 14, turnRate = 8.5 }: Motion = {}) {
+export function character({ walk = 1.3, run = 2.15, sprint = 3.65, acceleration = 9, brake = 14, turnRate = 8.5, ease }: Motion = {}) {
   const body = {
     x: 0, z: 0, yaw: 0, speed: 0, vx: 0, vz: 0,
     stop() { body.vx = body.vz = body.speed = 0; },
@@ -21,9 +23,10 @@ export function character({ walk = 1.3, run = 2.15, sprint = 3.65, acceleration 
       const heading = yaw + Math.atan2(move.x, move.y);
       const speed = Math.min(1, magnitude) * (stride?.walk ? walk : stride?.sprint ? sprint : run);
       const dx = Math.sin(heading) * speed - body.vx, dz = -Math.cos(heading) * speed - body.vz;
-      const change = Math.hypot(dx, dz);
-      if (change) {
-        const t = Math.min(1, (speed < body.speed ? brake : acceleration) * dt / change);
+      if (dx || dz) {
+        const time = magnitude ? ease?.start : ease?.stop;
+        const t = time === undefined ? Math.min(1, (speed < body.speed ? brake : acceleration) * dt / Math.hypot(dx, dz))
+          : time ? -Math.expm1(-dt / time) : 1;
         body.vx += dx * t; body.vz += dz * t;
       }
       body.speed = Math.hypot(body.vx, body.vz);
@@ -114,18 +117,65 @@ export function thirdPerson({ arm = 4.65, height = 1.48, shoulder = .74, pitch =
   return camera;
 }
 
+export interface WalkPose extends Facing { pitch: number }
 export interface WalkOptions extends Motion {
   height?: number; bob?: number; stride?: number; yaw?: number; pitch?: number;
+  pitchLimit?: number;
+  /** Eye response rate per second. Feet always follow the ground immediately. */
+  groundFollow?: number;
   /** Resolve body contact in place, including the ground elevation. */
   collide?: (next: Point3, previous: Readonly<Point3>) => void;
 }
-export function firstPerson({ height = 1.66, bob = .036, stride = 1.55, yaw = 0, pitch = 0, collide, ...motion }: WalkOptions = {}) {
+export function firstPerson({ height = 1.66, bob = .036, stride = 1.55, yaw = 0, pitch = 0, pitchLimit = 1.5,
+  groundFollow, collide, ...motion }: WalkOptions = {}) {
   const walk = character(motion), next = { x: 0, y: 0, z: 0 };
-  let phase = 0, amplitude = 0;
+  const tilt = (pitch: number) => clamp(pitch, -pitchLimit, pitchLimit);
+  let phase = 0, amplitude = 0, ground = 0;
+  let alignment: { from: WalkPose; to: WalkPose; ground: number; elapsed: number; duration: number } | undefined;
   const camera = {
-    x: 0, y: height, z: 0, yaw, pitch, feet: { x: 0, y: 0, z: 0 },
-    step(dt: number, move: Axes, look: Axes = zero, options?: Stride) {
-      camera.yaw += look.x; camera.pitch = clamp(camera.pitch + look.y, -1.5, 1.5);
+    x: 0, y: height, z: 0, yaw, pitch: tilt(pitch), bob, feet: { x: 0, y: 0, z: 0 },
+    get aligning() { return !!alignment; },
+    stop() {
+      alignment = undefined;
+      walk.stop();
+      amplitude = 0;
+      camera.y = ground + height;
+    },
+    place({ x, y, z, yaw, pitch }: WalkPose) {
+      phase = 0;
+      camera.x = camera.feet.x = x; camera.z = camera.feet.z = z;
+      ground = camera.feet.y = y;
+      camera.yaw = yaw; camera.pitch = tilt(pitch);
+      camera.stop();
+    },
+    align(target: WalkPose, duration: number) {
+      if (duration <= 0) return camera.place(target);
+      camera.stop();
+      const { x, y, z, yaw, pitch } = target;
+      alignment = {
+        from: { ...camera.feet, yaw: camera.yaw, pitch: camera.pitch },
+        to: { x, y, z, yaw: camera.yaw + angle(yaw - camera.yaw), pitch: tilt(pitch) },
+        ground, elapsed: 0, duration,
+      };
+    },
+    step(dt: number, move: Axes = zero, look: Axes = zero, options?: Stride) {
+      if (alignment) {
+        const { from, to, duration } = alignment;
+        alignment.elapsed += dt;
+        if (alignment.elapsed >= duration) camera.place(to);
+        else {
+          const t = 1 - (1 - alignment.elapsed / duration) ** 3;
+          camera.x = camera.feet.x = from.x + (to.x - from.x) * t;
+          camera.z = camera.feet.z = from.z + (to.z - from.z) * t;
+          camera.feet.y = from.y + (to.y - from.y) * t;
+          ground = alignment.ground + (to.y - alignment.ground) * t;
+          camera.y = ground + height;
+          camera.yaw = from.yaw + (to.yaw - from.yaw) * t;
+          camera.pitch = from.pitch + (to.pitch - from.pitch) * t;
+        }
+        return camera;
+      }
+      camera.yaw += look.x; camera.pitch = tilt(camera.pitch + look.y);
       const p = camera.feet;
       walk.x = p.x; walk.z = p.z;
       walk.step(dt, move, camera.yaw, options);
@@ -133,9 +183,10 @@ export function firstPerson({ height = 1.66, bob = .036, stride = 1.55, yaw = 0,
       collide?.(next, p);
       const travelled = Math.hypot(next.x - p.x, next.z - p.z);
       phase += travelled * Math.PI * 2 / stride;
-      amplitude += (Math.min(1, travelled / (dt || 1) / 2) * bob - amplitude) * (1 - Math.exp(-dt * 11));
+      amplitude += (Math.min(1, travelled / (dt || 1) / 2) - amplitude) * (1 - Math.exp(-dt * 11));
       camera.x = p.x = next.x; camera.z = p.z = next.z; p.y = next.y;
-      camera.y = p.y + height + Math.sin(phase * 2) * amplitude;
+      ground = groundFollow === undefined ? p.y : ground + (p.y - ground) * (1 - Math.exp(-dt * groundFollow));
+      camera.y = ground + height + Math.sin(phase * 2) * amplitude * camera.bob;
       return camera;
     },
   };
