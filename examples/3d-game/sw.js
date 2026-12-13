@@ -1,33 +1,83 @@
 // kadrum pwa 54d375d5a0772aeb: generated, do not edit. Regenerate after every build: `kadrum pwa <export-dir>`.
-// Precaches the whole export, serves it cache-first, and drops caches of older builds of this game (same scope only:
-// several games can share an origin).
+const RELEASE = {"version":"54d375d5a0772aeb","files":[["README.md","sha256-Gz09OhktfcerMFRdjJ4BLCMMtfLW+uHzTldhzXTGewY="],["apple-touch-icon.png","sha256-QgMs3RILCY98nqb4x0cJW4DV72Q3XbeNONQmmgG7q4s="],["audio.js","sha256-V/Zc+/ciJREIwCjH3pVZ1SQmfjgoC+tTzVFIrBZic3c="],["game.js","sha256-bodqqyXE0Bnv7eBD/Uy/dLPJm2p1qkgEWlEJHHCVdK4="],["gl.js","sha256-lCcDugpkc2FGE01C0wjsKtislQKp/ke3Lau5h2Ebim4="],["icon-192.png","sha256-SdsfF3EuD0ExmMAgR4GWZtMZavEUreWxMdK33JVQlfM="],["icon-512.png","sha256-76yiRAmr5c+kNCx/1EWNLLCyP3ybYHXn2iJiM4le0C4="],["icon-maskable-512.png","sha256-fsU9W1IqMAD3xTF+LR9WkC9ZWXgTTyjAEWi2ZTfOhUY="],["icon.svg","sha256-7YkqZ7Q5tgdEjtTiein4p4tcQNw8g46M8u2fkrUNX6Y="],["index.html","sha256-uuYZkMRpavMr0sp7Y3ZoL7Z4Tq9/UE//T+YZWQQEJLk="],["kadrum.json","sha256-LAn+6dpalDoCqobp3DsCZkkzrU440Ovd+KOLVsAoK/M="],["kadrum.min.js","sha256-7KicMR9gbtU6PwXTcH4M5E5+wzKlEnz9e4CZYI9V/zM="],["manifest.webmanifest","sha256-KcPnlR7Rt8rCU16TmuCdJHiqQ/7ZyoKXUFqx0Ijv3C0="],["world.js","sha256-ocwoxjlT5TTEOy8plY1J9DvbXbN8dH4fzbClMuCpT3E="]]};
 const SCOPE = self.registration.scope;
 const PREFIX = 'kadrum:' + SCOPE + ':';
-const CACHE = PREFIX + '54d375d5a0772aeb';
-const FILES = ["README.md","apple-touch-icon.png","audio.js","game.js","gl.js","icon-192.png","icon-512.png","icon-maskable-512.png","icon.svg","index.html","kadrum.json","kadrum.min.js","manifest.webmanifest","world.js"];
 
+// The scope's single pointer is the commit. Neither a partial upload nor a
+// failed download can replace the last complete game, even across restarts.
+async function publish(release, previous) {
+  const cache = await caches.open(PREFIX + release.version);
+  const signal = AbortSignal.timeout(60000);
+  await cache.addAll(release.files.map(([path, integrity]) =>
+    new Request(new URL('./' + path, SCOPE), { cache: 'no-store', integrity, signal })));
+
+  // Keep running games on their original build, including late level loads.
+  const clients = {};
+  if (previous) {
+    for (const { id } of await self.clients.matchAll({ type: 'all' })) {
+      clients[id] = previous.clients[id] || previous.version;
+    }
+  }
+  const state = { version: release.version, clients };
+  await (await caches.open(PREFIX)).put(SCOPE, Response.json(state));
+  return state;
+}
+
+async function readState() {
+  const response = await caches.match(SCOPE, { cacheName: PREFIX });
+  return response?.json();
+}
+
+// Only bootstrap an empty store. An installing worker must not switch the
+// active worker's files halfway through a navigation or a running game.
 self.addEventListener('install', (e) => {
-  e.waitUntil(
-    caches.open(CACHE)
-      .then((c) => c.addAll(FILES.map((f) => new Request(new URL(f, SCOPE), { cache: 'reload' }))))
-      .then(() => self.skipWaiting()),
-  );
+  e.waitUntil(readState().then((state) => state || publish(RELEASE)));
 });
 
-self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()),
-  );
-});
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
-self.addEventListener('fetch', (e) => {
+let current;
+let checking;
+async function refresh() {
+  const previous = await current;
+  // Read just the generated data, never execute downloaded code. The browser's
+  // own worker update check can run too late for this very navigation.
+  const response = await fetch(self.location.href, { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+  if (!response.ok) return previous;
+  const source = await response.text();
+  if (!source.startsWith('// kadrum pwa ') || source.startsWith('// kadrum pwa ' + previous?.version + ':')) return previous;
+  const line = /^const RELEASE = (.+);$/m.exec(source);
+  if (!line) return previous;
+  const release = JSON.parse(line[1]);
+  if (!release.version || !release.files?.length) return previous;
+  current = await publish(release, previous);
+
+  const keep = new Set([current.version, ...Object.values(current.clients)]);
+  for (const key of await caches.keys()) {
+    // Match the exact scope, even when one game is nested inside another.
+    if (key !== PREFIX && key.slice(0, key.lastIndexOf(':') + 1) === PREFIX && !keep.has(key.slice(PREFIX.length))) {
+      await caches.delete(key);
+    }
+  }
+  return current;
+}
+
+async function serve(e) {
   const r = e.request;
-  if (r.method !== 'GET' || !r.url.startsWith(SCOPE)) return;
+  current ??= readState();
+  const navigate = r.mode === 'navigate';
+  // Concurrent launches share one check. On failure keep the committed build.
+  const state = navigate
+    ? await (checking ??= refresh().catch(() => current).finally(() => { checking = undefined; }))
+    : await current;
+  if (!state) return fetch(r);
+  const version = navigate ? state.version : state.clients[e.clientId] || state.version;
   const url = new URL(r.url);
   const key = url.pathname.endsWith('/') ? new URL('index.html', url) : url;
-  e.respondWith(
-    caches.open(CACHE).then((c) => c.match(key.href, { ignoreSearch: true })).then((hit) => hit || fetch(r)),
-  );
+  const hit = await caches.match(key.href, { cacheName: PREFIX + version, ignoreSearch: true, ignoreVary: true });
+  return hit || fetch(r, { cache: 'no-store' });
+}
+
+self.addEventListener('fetch', (e) => {
+  if (e.request.method === 'GET' && e.request.url.startsWith(SCOPE)) e.respondWith(serve(e));
 });
