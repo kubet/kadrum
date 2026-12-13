@@ -1,4 +1,4 @@
-import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CDPSession, Page } from 'playwright-core';
 import { MANIFEST_FILE, MAX_SCREENSHOTS } from './manifest.js';
@@ -13,7 +13,7 @@ export interface ShotsOptions {
   count?: number;
   /** Spread automatic captures over this many milliseconds. Default 6000. */
   spanMs?: number;
-  /** Times in ms after play starts, in listing order (cover first). */
+  /** Times in ms after play starts, in file order. Only listings have a six-frame limit. */
   at?: number[];
   /** Comma-separated controls in seconds from gameplay-start, e.g. 0:down:640:360,1:up. */
   input?: string;
@@ -250,14 +250,16 @@ async function measure(page: Page, input: Control[], durationMs: number, touch: 
 
 export async function shots(dir: string, options: ShotsOptions = {}): Promise<ShotsResult> {
   const { count = 3, spanMs = 6000, timeoutMs = 15000, format = 'webp' } = options;
-  const at = options.at;
+  const { at, output, touch = false } = options;
   if (at && options.count !== undefined) throw new Error('Choose --at for specific times or --count for automatic captures, not both.');
-  if (at && (!at.length || at.length > MAX_SCREENSHOTS || at.some((t) => !Number.isFinite(t) || t < 0))) {
-    throw new Error(`--at takes 1 to ${MAX_SCREENSHOTS} non-negative times in seconds, e.g. --at 5,60,110.`);
+  if (at && (!at.length || at.some((t) => !Number.isSafeInteger(Math.round(t)) || t < 0))) {
+    throw new Error('--at takes non-negative times in seconds, e.g. --at 5,60,110.');
+  }
+  if (at && !output && at.length > MAX_SCREENSHOTS) {
+    throw new Error(`--at takes up to ${MAX_SCREENSHOTS} times for a listing. Use --output for more previews.`);
   }
   if (!Number.isInteger(count) || count < 1 || count > MAX_SCREENSHOTS) throw new Error(`--count must be an integer from 1 to ${MAX_SCREENSHOTS}.`);
   if (!Number.isFinite(spanMs) || spanMs <= 0) throw new Error('spanMs must be positive.');
-  const { output, touch = false } = options;
   if (output === '' || (output && options.saveTo !== undefined)) throw new Error('Give --output a preview directory, without --save-to.');
   let viewport = listingSize;
   if (options.viewport !== undefined) {
@@ -285,11 +287,10 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
     outputs.push({ root, source: original });
   }
 
-  const frames: Buffer[] = [];
   let skipped = 0;
   let stopped: string | undefined;
   let perf: ShotsResult['perf'];
-  const gameplayStart = await withGame({ dir, entry }, async (browser, gameUrl, host) => {
+  const capture = (save: (slot: number, data: string) => void | Promise<void>) => withGame({ dir, entry }, async (browser, gameUrl, host) => {
     const page = await browser.newPage({ viewport, hasTouch: touch });
     const started = await begin(page, gameUrl, host, timeoutMs, !!source.manifest.kadrum, touch);
     const game = page.mainFrame().childFrames()[0]!;
@@ -327,7 +328,7 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
       }
       if (end) {
         stopped = `Game reported ${end} before the ${target / 1000}s capture. Try earlier --at times or use --input to keep playing.`;
-        if (at || !frames.length) throw new Error(stopped);
+        if (at || !captured) throw new Error(stopped);
         break;
       }
       const frame = await cdp.send('Page.captureScreenshot', { format, quality: 88 });
@@ -340,7 +341,7 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
         }
         previous.push(pixels);
       }
-      frames[shot?.slot ?? captured] = Buffer.from(frame.data, 'base64');
+      await save(shot?.slot ?? captured, frame.data);
       lastCapture = target;
       captured++;
       next += step;
@@ -356,15 +357,27 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
     return started;
   });
 
-  const result = { skipped, gameplayStart, ...(stopped && { stopped }), ...(perf && { perf }) };
+  const result = (gameplayStart: boolean) => ({ skipped, gameplayStart, ...(stopped && { stopped }), ...(perf && { perf }) });
   if (output) {
-    const files = frames.map((_, i) => join(output, `${viewport.width}x${viewport.height}-${i + 1}.${format}`));
+    // Keep long preview sequences off the heap and existing files intact on a missed shot.
+    const files: string[] = [];
     await mkdir(output, { recursive: true });
-    for (const [i, frame] of frames.entries()) await writeFile(files[i]!, frame);
-    return { files, ...result };
+    const staging = await mkdtemp(join(output, '.kadrum-'));
+    try {
+      const gameplayStart = await capture((slot, data) => {
+        files[slot] = join(output, `${viewport.width}x${viewport.height}-${slot + 1}.${format}`);
+        return writeFile(join(staging, String(slot)), data, 'base64');
+      });
+      for (const [slot, file] of files.entries()) await rename(join(staging, String(slot)), file);
+      return { files, ...result(gameplayStart) };
+    } finally {
+      await rm(staging, { recursive: true, force: true });
+    }
   }
 
   // Capture once, preserve each manifest's own metadata and formatting.
+  const frames: Buffer[] = [];
+  const gameplayStart = await capture((slot, data) => { frames[slot] = Buffer.from(data, 'base64'); });
   const files = frames.map((_, i) => `screenshots/${i + 1}.${format}`);
   for (const { root, source } of outputs) {
     await mkdir(join(root, 'screenshots'), { recursive: true });
@@ -378,7 +391,7 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
       }
     }
   }
-  return { files, ...result };
+  return { files, ...result(gameplayStart) };
 }
 
 /** Compare 8x8 cells of the actual encoded frame without decoding full-size images in Node. */

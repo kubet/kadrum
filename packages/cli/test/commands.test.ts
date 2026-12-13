@@ -42,6 +42,8 @@ it('prints a short usage error and exits before touching files or publishing', (
     [['check', '--timeout', '0'], '--timeout'],
     [['check', '--url', 'not-a-url'], '--url'],
     [['shots', '--at', '2,,4'], '--at'],
+    [['shots', '--at', '1,2,3,4,5,6,7'], '--output'],
+    [['shots', '--output', 'previews', '--at', '1,2,3,4,5,6,-1'], '--at'],
     [['shots', '--count', 'NaN'], '--count'],
     [['shots', '--viewport', '844x390'], '--output'],
     [['shots', '--output', 'previews', '--save-to', 'public'], '--save-to'],

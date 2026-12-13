@@ -1,4 +1,4 @@
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -178,6 +178,34 @@ it('replays touch input in real time and counts WebGL 1 and 2 draws once per sub
   }
 });
 
+it('previews more than six moments of a single run with overlapping key holds in requested file order', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kadrum-keys-'));
+  try {
+    await cp(fileURLToPath(new URL('../examples/canvas-game', import.meta.url)), dir, { recursive: true });
+    await writeFile(join(dir, 'index.html'), `<!doctype html><body><script type="module">
+      import { kadrum } from './kadrum.min.js';
+      const game = kadrum(), held = new Set();
+      function paint() {
+        document.body.style.background = 'rgb(' + (held.has('KeyW') ? 255 : 0) + ',' + (held.has('ArrowRight') ? 255 : 0) + ',0)';
+      }
+      onkeydown = e => { held.add(e.code); paint(); };
+      onkeyup = e => { held.delete(e.code); paint(); };
+      onpointerdown = () => game.gameplayStart();
+      game.ready();
+    </script>`);
+    const output = join(dir, 'previews');
+    const r = await shots(dir, {
+      output, viewport: '160x90', format: 'png', at: [600, 100, 200, 300, 400, 500, 700],
+      input: '0:keydown:KeyW,0.2:keydown:ArrowRight,0.4:keyup:KeyW,0.6:keyup:ArrowRight',
+    });
+    const colors = await Promise.all(r.files.map(async file => Array.from(decodePng(await readFile(file)).rgba.slice(0, 3))));
+    expect(colors).toEqual([[0, 0, 0], [255, 0, 0], [255, 255, 0], [255, 255, 0], [0, 255, 0], [0, 255, 0], [0, 0, 0]]);
+    expect(r.files[6]).toBe(join(output, '160x90-7.png'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 it('drags one finger while a second presses and releases independently', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kadrum-fingers-'));
   try {
@@ -281,6 +309,13 @@ it('does not replace covers with a stopped or restarted round, and keeps earlier
     await expect(shots(dir, { at: [100, 500], input: '0.4:click:50:50' })).rejects.toThrow(/gameplay-stop.*0\.5s/);
     expect(await readFile(join(dir, 'kadrum.json'), 'utf8')).toBe(before);
     expect(await readFile(join(dir, r.files[0]!))).toEqual(cover);
+
+    const output = await mkdtemp(join(dir, 'previews-'));
+    const preview = join(output, '160x90-1.png');
+    await writeFile(preview, 'previous preview');
+    await expect(shots(dir, { output, viewport: '160x90', format: 'png', at: [100, 200, 500] })).rejects.toThrow(/gameplay-stop/);
+    expect(await readFile(preview, 'utf8')).toBe('previous preview');
+    expect(await readdir(output)).toEqual(['160x90-1.png']);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

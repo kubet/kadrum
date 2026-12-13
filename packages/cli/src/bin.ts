@@ -31,10 +31,11 @@ ${timeout}`;
     --profile <list>       Comma-separated: ${Object.keys(PROFILES).join(', ')}
 ${runtime}`,
     `shots [dir]              Capture 1280×720 covers and update kadrum.json before pwa
-    --at 5,1.5,60          Seconds in listing order, cover first; or --count 1..6 for distinct frames
+    --at 5,1.5,60          Seconds in file order (up to 6 for listings, cover first); or --count 1..6 for distinct frames
     --input <sequence>     Timed actions after start: 0:down:640:360,0.5:move:800:360,1:up,2:press:Space
+                           Hold keys together: 0:keydown:KeyW,0:keydown:ArrowRight,1:keyup:ArrowRight,2:keyup:KeyW
     --save-to <dir>        Also save frames and listing order to a matching static source folder
-    --output <dir>         Write previews only; leave listing and covers alone
+    --output <dir>         Write previews only; no six-frame limit on --at. Leaves listing and covers alone
     --viewport 844x390     Preview width x height in pixels (requires --output)
     --touch                Tap to start; add seconds:touchstart:id:x:y, touchmove:id:x:y or touchend:id
                            e.g. --input 0:touchstart:1:60:300,0.2:touchstart:2:700:300,0.3:touchend:2,1:touchend:1
