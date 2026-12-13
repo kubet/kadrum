@@ -34,6 +34,27 @@ test('free orbit owns the camera until travel resumes after idle, with independe
   expect(c.x).toBeGreaterThan(5);
 });
 
+test('acquiring a target and crossing a doorway ease the view instead of jumping to the next arm or pitch', () => {
+  const c = thirdPerson({ arm: 4, shoulder: 0, pitch: 0 });
+  c.step(0, origin);
+  const lock = { x: 0, y: 1.48, z: -6 };
+  c.step(1 / 60, origin, still, { lock });
+  expect(c.distance).toBeGreaterThan(4);
+  expect(c.distance).toBeLessThan(4.1);
+  c.step(1, origin, still, { lock });
+  expect(c.distance).toBeCloseTo(5.25);
+  c.step(1 / 60, origin, { x: 0, y: -2 }, { indoor: true });
+  expect(c.distance).toBeGreaterThan(5.15);
+  c.step(1, origin, still, { indoor: true });
+  expect(c.distance).toBeCloseTo(3.14);
+  c.step(1 / 60, origin);
+  expect(c.pitch).toBeLessThan(-.72);
+  expect(c.distance).toBeLessThan(3.24);
+  c.step(1, origin);
+  expect(c.pitch).toBeCloseTo(-.55);
+  expect(c.distance).toBeCloseTo(4);
+});
+
 test('arm clears a closing door immediately, returns monotonically and never traces from inside a corner', () => {
   let wall = Infinity;
   const c = thirdPerson({ arm: 5, shoulder: 0, pitch: 0, clearance: .25, raycast(a) { expect(a.x).toBe(2); return wall; } });

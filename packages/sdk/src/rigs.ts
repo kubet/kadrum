@@ -61,13 +61,15 @@ export interface Framing {
 }
 export function thirdPerson({ arm = 4.65, height = 1.48, shoulder = .74, pitch = .13, yaw = 0,
   raycast, clearance = .22, follow = 16, release = 8, idle = 1.4, recenter = 1.35 }: Orbit = {}) {
-  const followX = spring(), followY = spring(), followZ = spring(), reach = spring(), lateral = spring();
+  const followX = spring(), followY = spring(), followZ = spring();
+  const reach = spring(), lateral = spring(), boom = spring();
   const pivot = { x: 0, y: 0, z: 0 };
   let quiet = 0, centering = false;
   const camera = {
     x: 0, y: 0, z: 0, yaw, pitch, distance: arm,
     step(dt: number, subject: Facing, look: Axes = zero, frame?: Framing) {
       const lock = frame?.lock, indoor = frame?.indoor;
+      const previousPitch = camera.pitch;
       const manual = !!(look.x || look.y);
       if (frame?.center) centering = true;
       if (manual) {
@@ -86,8 +88,11 @@ export function thirdPerson({ arm = 4.65, height = 1.48, shoulder = .74, pitch =
           if (Math.abs(diff) < .01 && Math.abs(desired - camera.pitch) < .005) centering = false;
         }
       }
-      camera.pitch = clamp(camera.pitch, indoor ? -.76 : -.55, indoor ? .88 : .65);
-      const length = (frame?.arm ?? (indoor ? arm * .785 : arm)) + (lock ? 1.25 : 0);
+      // Leaving a tall room can narrow the range while the player is still looking up.
+      const low = Math.min(indoor ? -.76 : -.55, previousPitch + dt * 1.35);
+      const high = Math.max(indoor ? .88 : .65, previousPitch - dt * 1.35);
+      camera.pitch = clamp(camera.pitch, low, high);
+      const length = boom((frame?.arm ?? (indoor ? arm * .785 : arm)) + (lock ? 1.25 : 0), dt, follow);
       const offset = lateral((frame?.shoulder ?? shoulder) * (lock ? .6 : 1), dt, follow);
       const front = Math.sin(camera.yaw), right = Math.cos(camera.yaw), back = length * Math.cos(camera.pitch);
       pivot.x = subject.x; pivot.y = subject.y + height; pivot.z = subject.z;
