@@ -61,6 +61,9 @@ export interface Orbit {
 }
 export interface Framing {
   moving?: boolean; lock?: Point3 | null; indoor?: boolean; arm?: number; shoulder?: number; center?: boolean;
+  /** Signed forward input overrides moving. Reduced motion disables automatic centring only. */
+  forward?: number; reducedMotion?: boolean;
+  height?: number; pitch?: number; minPitch?: number; maxPitch?: number;
 }
 export function thirdPerson({ arm = 4.65, height = 1.48, shoulder = .74, pitch = .13, yaw = 0,
   raycast, clearance = .22, follow = 16, release = 8, idle = 1.4, recenter = 1.35 }: Orbit = {}) {
@@ -72,6 +75,8 @@ export function thirdPerson({ arm = 4.65, height = 1.48, shoulder = .74, pitch =
     x: 0, y: 0, z: 0, yaw, pitch, distance: arm,
     step(dt: number, subject: Facing, look: Axes = zero, frame?: Framing) {
       const lock = frame?.lock, indoor = frame?.indoor;
+      const pivotHeight = frame?.height ?? height;
+      const moving = frame?.forward === undefined ? frame?.moving : frame.forward > 0;
       const previousPitch = camera.pitch;
       const manual = !!(look.x || look.y);
       if (frame?.center) centering = true;
@@ -80,25 +85,25 @@ export function thirdPerson({ arm = 4.65, height = 1.48, shoulder = .74, pitch =
         camera.yaw += look.x; camera.pitch += look.y;
       } else {
         quiet += dt;
-        if (lock || centering || (frame?.moving && quiet >= idle)) {
+        if (lock || centering || (moving && !frame?.reducedMotion && quiet >= idle)) {
           const dx = lock ? lock.x - subject.x : 0, dz = lock ? lock.z - subject.z : 0;
           const diff = angle((lock ? Math.atan2(dx, -dz) : subject.yaw) - camera.yaw);
           const cap = (lock ? 4.8 : centering ? 4 : recenter) * dt;
           const ease = 1 - Math.exp(-dt * (lock ? 10 : centering ? 7 : 2.5));
           camera.yaw += clamp(diff * ease, -cap, cap);
-          const desired = lock ? .215 + Math.atan2(subject.y + height - lock.y, Math.hypot(dx, dz) + arm) : pitch;
+          const desired = lock ? .215 + Math.atan2(subject.y + pivotHeight - lock.y, Math.hypot(dx, dz) + (frame?.arm ?? arm)) : frame?.pitch ?? pitch;
           camera.pitch += (desired - camera.pitch) * ease;
           if (Math.abs(diff) < .01 && Math.abs(desired - camera.pitch) < .005) centering = false;
         }
       }
       // Leaving a tall room can narrow the range while the player is still looking up.
-      const low = Math.min(indoor ? -.76 : -.55, previousPitch + dt * 1.35);
-      const high = Math.max(indoor ? .88 : .65, previousPitch - dt * 1.35);
+      const low = Math.min(frame?.minPitch ?? (indoor ? -.76 : -.55), previousPitch + dt * 1.35);
+      const high = Math.max(frame?.maxPitch ?? (indoor ? .88 : .65), previousPitch - dt * 1.35);
       camera.pitch = clamp(camera.pitch, low, high);
       const length = boom((frame?.arm ?? (indoor ? arm * .785 : arm)) + (lock ? 1.25 : 0), dt, follow);
       const offset = lateral((frame?.shoulder ?? shoulder) * (lock ? .6 : 1), dt, follow);
       const front = Math.sin(camera.yaw), right = Math.cos(camera.yaw), back = length * Math.cos(camera.pitch);
-      pivot.x = subject.x; pivot.y = subject.y + height; pivot.z = subject.z;
+      pivot.x = subject.x; pivot.y = subject.y + pivotHeight; pivot.z = subject.z;
       camera.x = followX(pivot.x, dt, follow) - front * back + right * offset;
       camera.y = followY(pivot.y, dt, follow) + Math.sin(camera.pitch) * length;
       camera.z = followZ(pivot.z, dt, follow) + right * back + front * offset;

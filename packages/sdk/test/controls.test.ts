@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { controls } from '../src/controls.js';
+import { interactionFocus } from '../src/interactions.js';
 
 // Only the browser owns event delivery and device state. Keep them local to each game.
 function browser() {
@@ -473,4 +474,148 @@ describe('devices and lifecycle', () => {
     input.update(dt);
     expect(input.pressed('attack')).toBe(false);
   });
+});
+
+describe('shared actions', () => {
+  it('lets one owner claim each edge of a tap and updates readable hints after a remap', () => {
+    const { surface, key, element } = browser();
+    const use = Object.assign(element(), { getAttribute: (name: string) => name === 'aria-label' ? 'Open' : null });
+    const input = controls({ surface, buttons: { use }, keys: { use: ['KeyE'] }, mouse: { use: [0] }, pad: { use: [2] } });
+    expect(input.hint('use', 'mouse')).toBe('Mouse button 1');
+    expect(input.hint('use', 'touch')).toBe('Open');
+    expect(input.hint('use', 'pad')).toBe('Gamepad button 2');
+    key('keydown', 'KeyE');
+    key('keyup', 'KeyE');
+    input.update(dt);
+    expect(input.hint('use')).toBe('E');
+    expect(input.consume('use')).toBe(true);
+    expect(input.pressed('use')).toBe(false);
+    expect(input.consume('use')).toBe(false);
+    expect(input.released('use')).toBe(true);
+    expect(input.consume('use', 'released')).toBe(true);
+    expect(input.consume('use', 'released')).toBe(false);
+    key('keydown', 'KeyE');
+    input.remap('use', ['ArrowUp']);
+    input.update(dt);
+    expect(input.hint('use')).toBe('Arrow Up');
+    expect(input.consume('use', 'cancelled')).toBe(true);
+    expect(input.held('use')).toBe(false);
+  });
+
+  it.each(['left', 'right'] as const)('independently steers, aims and ends an action on the %s', hand => {
+    const { surface, element, win, pointer } = browser();
+    const scan = element();
+    const input = controls({ surface, buttons: { scan }, settings: { hand } });
+    const [steer, aim] = hand === 'left' ? [640, 200] : [200, 640];
+    for (const end of ['pointercancel', 'pointerup']) {
+      pointer(surface, 'pointerdown', 1, steer, 250);
+      pointer(surface, 'pointerdown', 2, aim, 200);
+      pointer(scan, 'pointerdown', 3, aim, 350);
+      pointer(win, 'pointermove', 1, steer, 190);
+      pointer(win, 'pointermove', 2, aim + 20, 200);
+      input.update(dt);
+      expect(input.move.y).toBe(1);
+      expect(input.look.x).toBeGreaterThan(0);
+      expect(input.consume('scan')).toBe(true);
+      expect(input.held('scan')).toBe(true);
+      pointer(win, end, 3, aim, 350);
+      pointer(win, 'pointermove', 2, aim - 20, 200);
+      input.update(dt);
+      expect(input.held('scan')).toBe(false);
+      expect(input.released('scan')).toBe(end === 'pointerup');
+      expect(input.cancelled('scan')).toBe(end === 'pointercancel');
+      expect(input.move.y).toBe(1);
+      expect(input.look.x).toBeLessThan(0);
+      pointer(win, 'pointermove', 2, aim + 20, 200);
+      pointer(win, end, 2, aim + 20, 200);
+      pointer(win, end, 1, steer, 190);
+      input.update(dt);
+      expect(input.look.x > 0).toBe(end === 'pointerup');
+      expect(input.move.y).toBe(0);
+      expect(input.stick).toBeNull();
+      expect(input.released('scan') || input.cancelled('scan')).toBe(false);
+    }
+  });
+
+  it('cancels on a hidden tab even if no sample runs between blur and resume', () => {
+    const { surface, doc, win, key, navigator } = browser();
+    const pad = { connected: true, index: 0, axes: [1, 0], buttons: [{ pressed: true }] };
+    navigator.getGamepads.mockReturnValue([pad as unknown as Gamepad]);
+    const input = controls({ surface, keys: { use: ['KeyE'] }, pad: { scan: [0] } });
+    key('keydown', 'KeyE');
+    input.update(dt);
+    win.dispatchEvent(new Event('blur'));
+    doc.hidden = true;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    doc.hidden = false;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    win.dispatchEvent(new Event('focus'));
+    input.update(dt);
+    for (const action of ['use', 'scan']) {
+      expect(input.cancelled(action)).toBe(true);
+      expect(input.released(action) || input.held(action) || input.pressed(action)).toBe(false);
+    }
+    doc.hidden = true;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    input.update(dt);
+    expect(input.move.x).toBe(0);
+    expect(input.cancelled('scan')).toBe(false);
+  });
+
+  it('pins the id, not the object, and completes a hold just once before another press', () => {
+    const { surface, key } = browser();
+    const input = controls({ surface, keys: { use: ['KeyE'] } });
+    const select = interactionFocus();
+    const point = { id: 'one', x: 0, y: 1, z: 0, reach: 1 };
+    const next = { ...point, x: .25 };
+    const other = { ...point, id: 'two', priority: 2 };
+    key('keydown', 'KeyE');
+    input.update(.1);
+    select(point, [point]);
+    expect(select.hold(input, 'use', .1, .2)).toBe('holding');
+    expect(select.progress).toBe(.5);
+    expect(input.pressed('use')).toBe(false);
+    expect(select(point, [other, next])).toBe(next);
+    expect(select.hold(input, 'use', .1, .2)).toBe('complete');
+    expect(select.progress).toBe(1);
+    expect(select(point, [other, next])).toBe(other);
+    expect(select.hold(input, 'use', .2, .2)).toBe('idle');
+    key('keyup', 'KeyE');
+    key('keydown', 'KeyE');
+    key('keyup', 'KeyE');
+    input.update(dt);
+    expect(select.hold(input, 'use', dt)).toBe('complete');
+    expect(input.released('use')).toBe(false);
+    expect(select.hold(input, 'use', dt)).toBe('idle');
+  });
+
+  it.each(['wall', 'departure', 'release', 'reset', 'disabled', 'remap', 'hidden'])(
+    'does not transfer or spend a held press after %s', reason => {
+      const { surface, key, doc } = browser();
+      const input = controls({ surface, keys: { use: ['KeyE'] } });
+      let blocked = false;
+      const select = interactionFocus({ raycast: (_, to) => blocked && to.x ? .5 : Infinity });
+      const point = { id: 'one', x: 1, y: 1, z: 0, reach: 1 };
+      const origin = { ...point, id: 'two', x: 0 };
+      key('keydown', 'KeyE');
+      input.update(.1);
+      select(origin, []);
+      expect(select.hold(input, 'use', .1, .2)).toBe('idle');
+      select(origin, [point]);
+      expect(select.hold(input, 'use', .1, .2)).toBe('holding');
+      if (reason === 'release') key('keyup', 'KeyE');
+      if (reason === 'reset') input.reset();
+      if (reason === 'hidden') {
+        doc.hidden = true;
+        doc.dispatchEvent(new Event('visibilitychange'));
+      }
+      if (reason === 'remap') input.remap('use', ['KeyI']);
+      if (reason === 'wall') blocked = true;
+      if (reason === 'departure') point.x = 1.01;
+      input.update(.1);
+      select(origin, [{ ...point, enabled: reason !== 'disabled' }, origin]);
+      expect(select.hold(input, 'use', .1, .2)).toBe('cancelled');
+      expect(select.progress).toBe(0);
+      expect(select.hold(input, 'use', .2, .2)).toBe('idle');
+    });
 });

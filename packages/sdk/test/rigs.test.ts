@@ -34,6 +34,31 @@ test('free orbit owns the camera until travel resumes after idle, with independe
   expect(c.x).toBeGreaterThan(5);
 });
 
+test('a change of seat eases the pivot without recentering in reverse or reduced motion', () => {
+  const subject = { ...origin, yaw: Math.PI };
+  for (const hz of [30, 60, 120]) {
+    const c = thirdPerson({ pitch: 0, shoulder: 0 });
+    c.step(0, subject);
+    const frame = { forward: -1, moving: true, height: 2.25, arm: 6.2, pitch: .2, minPitch: -.3, maxPitch: .3 };
+    c.step(1 / hz, subject, still, frame);
+    expect(c.y).toBeGreaterThan(1.48);
+    expect(c.y).toBeLessThan(1.57);
+    c.step(2, subject, still, frame);
+    expect(c.y).toBeCloseTo(2.25);
+    expect(c.z).toBeCloseTo(6.2);
+    frame.forward = 1;
+    c.step(1, subject, still, { ...frame, reducedMotion: true });
+    expect(c.yaw).toBe(0);
+    c.step(1 / hz, subject, still, frame);
+    expect(c.yaw).toBeCloseTo(1.35 / hz, 9);
+    expect(c.pitch).toBeGreaterThan(0);
+    c.step(.1, subject, { x: 0, y: -3 }, frame);
+    expect(c.pitch).toBe(-.3);
+    c.step(.1, subject, { x: 0, y: 3 }, frame);
+    expect(c.pitch).toBe(.3);
+  }
+});
+
 test('acquiring a target and crossing a doorway ease the view instead of jumping to the next arm or pitch', () => {
   const c = thirdPerson({ arm: 4, shoulder: 0, pitch: 0 });
   c.step(0, origin);

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Platform clock · Kadrum</title>
+<style>
+  :root { font: 1rem/1.5 system-ui; color: #f1f3ea; background: #12282c; }
+  body { max-width: 28rem; margin: 8vh auto; padding: 1rem; }
+  h1 { font-size: 1rem; text-transform: uppercase; letter-spacing: .15em; }
+  strong { display: block; font-size: 2rem; }
+  progress { width: 100%; accent-color: #ffcd67; }
+  output { display: block; min-height: 3em; color: #ffcd67; }
+  section { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+  button, a { font: inherit; color: inherit; padding: .8rem 0; }
+  button { background: #24434a; border: 1px solid #599292; border-radius: .4rem; }
+  button:disabled { opacity: .6; }
+  #stamp { color: #12282c; background: #ffcd67; }
+  a { display: inline-block; }
+</style>
+<main>
+  <h1>Platform clock</h1>
+  <strong id="station"></strong>
+  <progress id="dial" aria-label="Current interval"></progress>
+  <p id="status"></p>
+  <output id="events">Advance the clock. Stamp one ticket per trip.</output>
+  <section>
+    <button id="step">+1 minute</button><button id="skip">+5 minutes</button>
+    <button id="pause">Pause</button><button id="stamp">Stamp ticket</button>
+  </section>
+  <button id="hand"></button> · <a id="mode"></a>
+</main>
+<script type="module">
+  import { kadrum } from '../packages/sdk/dist/kadrum.min.js';
+  import { clock, pauseState, preferences, progress } from '../packages/sdk/dist/mechanics.min.js';
+
+  const $ = id => document.getElementById(id);
+  const id = 'platform-clock', persistent = !new URLSearchParams(location.search).has('preview');
+  const k = kadrum({ id, optional: ['storage'] });
+  const prefs = preferences(id, undefined, { persistent });
+  const t = clock([{ id: 'Boarding', duration: 2 }, { id: 'Whistle', duration: 0 },
+    { id: 'In transit', duration: 4 }], [{ id: 'Approach', at: 5 }]);
+  let started = false;
+  const slot = progress(id, k, 'trip', {
+    persistent, adopt: () => !started, version: 2,
+    migrations: { 1: old => ({ ...old, v: 2, tickets: 0 }) },
+    validate: (s, stop) => Number.isSafeInteger(s.elapsed) && s.elapsed >= 0 &&
+      (s.v === 1 || (s.v === 2 && Number.isSafeInteger(s.tickets) && s.tickets >= 0)) &&
+      (stop === undefined || typeof stop === 'string'),
+  });
+  const pause = pauseState(k, draw);
+  let state = slot.load()?.value ?? { v: 2, elapsed: 0, tickets: 0 };
+  t.restore(state.elapsed);
+  function draw() {
+    const { id, cycle, phase } = t.sample;
+    $('station').textContent = pause.paused ? 'Paused' : `${cycle + 1} · ${id}`;
+    $('dial').value = phase;
+    $('status').textContent = `Tickets: ${state.tickets} · Last stamp: ${slot.load()?.checkpoint ?? 'none'}`
+      + (slot.persistent ? '' : ' · Memory only');
+    $('step').disabled = $('skip').disabled = $('stamp').disabled = pause.paused;
+    $('pause').textContent = pause.has('menu') ? 'Resume' : 'Pause';
+    $('hand').textContent = `Stamp on ${prefs.settings.hand}`;
+    $('stamp').style.order = prefs.settings.hand === 'left' ? 0 : 1;
+    $('pause').style.order = prefs.settings.hand === 'left' ? 1 : 0;
+  }
+  function advance(minutes) {
+    started = true;
+    const events = [];
+    t.advance(minutes, e => events.push(`${e.kind} ${e.id}`));
+    state.elapsed += minutes;
+    slot.save(state);
+    $('events').textContent = events.join(' · ') || 'No boundary crossed.';
+    draw();
+  }
+  $('step').onclick = () => advance(1);
+  $('skip').onclick = () => advance(5);
+  $('pause').onclick = () => pause.set('menu', !pause.has('menu'));
+  $('stamp').onclick = () => {
+    started = true;
+    const stamp = t.freeze();
+    const next = slot.grant(`trip:${stamp.cycle}`, state, draft => { draft.tickets++; return true; }, stamp.id);
+    if (next) state = next;
+    $('events').textContent = next ? `Stamped at minute ${stamp.time}.` : 'Already stamped this trip.';
+    draw();
+  };
+  $('hand').onclick = () => {
+    prefs.set({ hand: prefs.settings.hand === 'left' ? 'right' : 'left' });
+    draw();
+  };
+  $('mode').href = persistent ? '?preview' : '?';
+  $('mode').textContent = persistent ? 'Try without saving' : 'Return to saved trip';
+  draw();
+  k.ready();
+  slot.remote().then(snapshot => {
+    if (started || !snapshot) return;
+    state = snapshot.value;
+    t.restore(state.elapsed);
+    draw();
+  });
+</script>
+</html>

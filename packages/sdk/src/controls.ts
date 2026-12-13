@@ -26,12 +26,14 @@ export interface ControlOptions {
   mouseScale?: number;
   touchSpan?: number;
   pad?: Bindings<number>;
-  settings?: { sensitivity?: number; invertY?: boolean; bindings?: Bindings<string> };
+  /** Hand for actions. The opposite half of the touch surface steers. */
+  settings?: { sensitivity?: number; invertY?: boolean; bindings?: Bindings<string>; hand?: 'left' | 'right' };
   /** Synchronous activation hook for audio and lock(). Touch activates on release. */
   onGesture?: (action: string) => void;
 }
 
 const PRESS = 1, RELEASE = 2, CANCEL = 4;
+const edges = { pressed: PRESS, released: RELEASE, cancelled: CANCEL };
 
 const directions = {
   left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
@@ -139,6 +141,25 @@ export function controls({
     }
   }
 
+  /** Claim a single sampled edge without disturbing holds or the other edges of a fast tap. */
+  function consume(action: string, edge: keyof typeof edges = 'pressed') {
+    const flags = frame.get(action) ?? 0;
+    if (!(flags & edges[edge])) return false;
+    frame.set(action, flags & ~edges[edge]);
+    return true;
+  }
+
+  /** Text for both a visible prompt and its accessible name. Reflects remaps immediately. */
+  function hint(action: string, device = source): string {
+    if (device === 'touch') {
+      const button = buttons[action];
+      return button?.getAttribute('aria-label') || button?.textContent?.trim() || action;
+    }
+    if (device === 'pad' && pad[action]?.length) return `Gamepad button ${pad[action][0]}`;
+    if (device === 'mouse' && mouse[action]?.length) return `Mouse button ${mouse[action][0]! + 1}`;
+    return bindings[action]?.[0]?.replace(/^(Key|Digit)/, '').replace(/([a-z])([A-Z])/g, '$1 $2') || action;
+  }
+
   win.addEventListener('keydown', e => {
     const actions = keyboard.get(e.code);
     if (!actions || editing(e.target) || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -242,7 +263,8 @@ export function controls({
       mouseState(c, masks[e.button]!);
     } else {
       const box = surface.getBoundingClientRect();
-      if (floating || element === stick || (touch && c.x < box.left + box.width / 2)) {
+      const left = c.x < box.left + box.width / 2;
+      if (floating || element === stick || (touch && left !== (settings.hand === 'left'))) {
         if (!steering) beginStick(c, e);
       } else if (!locked() && !orbit) {
         orbit = c;
@@ -321,7 +343,10 @@ export function controls({
       if (nub) nub.style.transform = '';
       if (floating && stick) stick.hidden = true;
     }
-    if (c === orbit) orbit = undefined;
+    if (c === orbit) {
+      orbit = undefined;
+      if (cancelled) dx = dy = 0;
+    }
     if (c === mouseContact) mouseContact = undefined;
     change(c.action, false, cancelled);
     if (c.buttons) mouseState(c, 0, cancelled);
@@ -349,7 +374,9 @@ export function controls({
 
   function clear(interrupted: boolean) {
     deferredClick = false;
-    frame.clear(); pending.clear();
+    frame.clear();
+    // Blur, visibility loss and pagehide can all arrive before the next sample.
+    for (const [action, flags] of pending) pending.set(action, flags & CANCEL);
     for (const [id, c] of contacts) release(id, c, true);
     for (const b of gameButtons) {
       if (b.down) b.blocked = true;
@@ -364,10 +391,11 @@ export function controls({
     move.x = move.y = turn.x = turn.y = look.x = look.y = dx = dy = 0;
   }
   const reset = () => clear(false);
-  win.addEventListener('blur', () => { focused = false; reset(); }, { signal });
+  const interrupt = () => clear(true);
+  win.addEventListener('blur', () => { focused = false; interrupt(); }, { signal });
   win.addEventListener('focus', () => { focused = true; }, { signal });
-  win.addEventListener('pagehide', reset, { signal });
-  doc.addEventListener('visibilitychange', reset, { signal });
+  win.addEventListener('pagehide', interrupt, { signal });
+  doc.addEventListener('visibilitychange', interrupt, { signal });
   function denied() {
     acquiring = false;
     if (deferredClick) for (const action of primary) click(action);
@@ -395,6 +423,7 @@ export function controls({
   function update(dt: number) {
     const device = gamepad();
     const index = device ? device.index : null;
+    if (!device && source === 'pad') source = touch ? 'touch' : 'keyboard';
     for (const b of gameButtons) {
       if (b.down && index !== padIndex) {
         b.down = false;
@@ -437,7 +466,7 @@ export function controls({
     if (locked()) doc.exitPointerLock();
   }
   return {
-    move, look, turn, update, held, remap, reset, unlock,
+    move, look, turn, update, held, remap, reset, unlock, consume, hint,
     pressed: (action: string) => !!((frame.get(action) ?? 0) & PRESS),
     released: (action: string) => !!((frame.get(action) ?? 0) & RELEASE),
     cancelled: (action: string) => !!((frame.get(action) ?? 0) & CANCEL),

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101527">
+<title>Glide · In motion</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; --accent: #ffce7e; --edge: clamp(16px,4vmin,44px); }
+  body { margin: 0; background:#101527; color:#fff9ed; }
+  body.transit { --accent: #86ffed; }
+  canvas, main { position:fixed; inset:0; width:100%; height:100%; }
+  main { box-sizing:border-box; display:flex; flex-direction:column; justify-content:space-between;
+    padding:max(var(--edge),env(safe-area-inset-top)) max(var(--edge),env(safe-area-inset-right)) max(var(--edge),env(safe-area-inset-bottom)) max(var(--edge),env(safe-area-inset-left));
+    background:linear-gradient(#0b122780,transparent 23%,transparent 71%,#090f23ef 100%); }
+  header, nav, footer, section, label { display:flex; align-items:center; }
+  header, section { justify-content:space-between; }
+  nav { padding:2px; border-radius:28px; background:#0b0c2299; border:1px solid #fff4; }
+  strong { font-style:italic; font-size:clamp(20px,4vmin,36px); letter-spacing:-.08em; font-weight:950; }
+  strong::before { content:''; display:inline-block; width:1.04em; height:.74em; background:var(--accent); margin-right:.23em; clip-path:polygon(0 26%,100% 0,38% 100%,32% 53%,75% 18%,27% 46%); }
+  button, input, label { touch-action:manipulation; cursor:pointer; }
+  button { color:inherit; font:600 14px system-ui; border:0; border-radius:26px; min-height:46px; min-width:46px; padding:0 clamp(12px,2.4vmin,24px); background:transparent; }
+  button:hover { background:#fff2; }
+  button[aria-pressed=true], #play { color:#121629; background:var(--accent); }
+  section { gap:8px; margin-bottom:6px; }
+  h1 { font-size:clamp(23px,4.6vmin,44px); letter-spacing:-.055em; margin:0; line-height:1; text-shadow:0 2px 6px #0005; }
+  small, output { display:block; font:600 12px ui-monospace,monospace; color:var(--accent); text-transform:uppercase; letter-spacing:.12em; }
+  small { margin-bottom:8px; }
+  label { font-size:14px; gap:7px; min-height:46px; }
+  input { accent-color:var(--accent); }
+  input[type=checkbox] { width:20px; height:20px; margin:0; }
+  input[type=range] { height:46px; min-width:0; flex:1; }
+  footer { gap:8px; }
+  #play { padding:0; font-size:20px; }
+  #prev,#next { padding:0; font-size:22px; background:#ffffff15; }
+  output { width:5ch; text-align:right; letter-spacing:0; }
+  @media(max-width:480px) { label { font-size:12px; } section { margin-bottom:14px; } }
+  @media(max-height:500px) { :root { --edge:12px; } main { display:grid; grid-template: auto 1fr auto / 31% 1fr; gap:14px; }
+    header { grid-column:1/3; } article { display:contents; } section, footer { grid-row:3; } section { margin:0; } label { position:absolute; top:16px; right:250px; } }
+</style>
+<canvas aria-hidden="true"></canvas>
+<main>
+  <header><strong>GLIDE</strong><nav aria-label="Route"><button id="canyon">Canyon</button><button id="transit">Transit</button></nav></header>
+  <article>
+    <section><div><small></small><h1></h1></div><label><input id="interrupt" type="checkbox">Interrupt</label></section>
+    <footer>
+      <button id="prev" aria-label="Previous phase">‹</button><button id="play"></button><button id="next" aria-label="Next phase">›</button>
+      <input type="range" min="0" step="1" value="0" aria-label="Seek"><output></output>
+    </footer>
+  </article>
+</main>
+<script type="module">
+  import * as rigs from './contacts.min.js';
+  import { motionRun, routes } from './motion.js';
+  import { stage } from './motion-scene.js';
+
+  const $ = selector => document.querySelector(selector);
+  const canvas = $('canvas'), play = $('#play'), seek = $('[type=range]'), interrupt = $('#interrupt');
+  const render = stage(canvas), quiet = matchMedia('(prefers-reduced-motion: reduce)');
+  let index, route, run, tick, phase, last, start, playing = false;
+  const hz = 120;
+  function show(n) {
+    n = Math.round(Math.max(0, Math.min(Number(seek.max), n)));
+    if (!run || tick > n) { tick = 0; run = motionRun(rigs, index, interrupt.checked, quiet.matches); }
+    while (tick < n) { run.step(1 / hz); tick++; }
+    seek.value = tick;
+    phase = route.cuts.findLastIndex(time => time <= tick / hz);
+    const { frame, motion } = run.scene;
+    const action = frame.reversing ? 'Blocked landing' : frame.state === 'abort' ? 'Returning' : route.labels[phase];
+    $('h1').textContent = action;
+    $('small').textContent = `0${phase + 1} / 05  ·  ${motion ? motion.speed.toFixed(1) + ' m/s' : frame.state}`;
+    $('output').value = `${(tick / hz).toFixed(2)}s`;
+    render(run.scene);
+  }
+  function toggle(on) {
+    if (playing) cancelAnimationFrame(playing);
+    playing = false;
+    if (on) {
+      if (tick >= Number(seek.max)) show(0);
+      start = tick;
+      last = performance.now();
+      playing = requestAnimationFrame(function loop(now) {
+        show(start + (now - last) * hz / 1000);
+        if (tick >= Number(seek.max)) toggle(false);
+        else playing = requestAnimationFrame(loop);
+      });
+    }
+    play.textContent = on ? 'Ⅱ' : '▶';
+    play.setAttribute('aria-label', on ? 'Pause' : 'Play');
+  }
+  function select(which) {
+    index = which; route = routes[index]; run = null;
+    document.body.classList.toggle('transit', !!index);
+    $('#canyon').setAttribute('aria-pressed', !index);
+    $('#transit').setAttribute('aria-pressed', !!index);
+    seek.max = route.duration * hz;
+    show(route.marks[0] * hz);
+    toggle(false);
+  }
+  function move(delta) {
+    toggle(false);
+    show(route.marks[(phase + delta + 5) % 5] * hz);
+  }
+  $('#canyon').onclick = () => { location.hash = 'canyon'; };
+  $('#transit').onclick = () => { location.hash = 'transit'; };
+  addEventListener('hashchange', () => select(location.hash === '#transit' ? 1 : 0));
+  $('#prev').onclick = () => move(-1);
+  $('#next').onclick = () => move(1);
+  play.onclick = () => toggle(!playing);
+  seek.oninput = () => { toggle(false); show(seek.valueAsNumber); };
+  interrupt.onchange = () => { select(index); toggle(true); };
+  quiet.onchange = () => { run = null; show(tick); };
+  addEventListener('keydown', e => {
+    if (e.target.matches('button,input')) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') move(e.key === 'ArrowRight' ? 1 : -1);
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(!playing); }
+  });
+  addEventListener('resize', () => show(tick));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) toggle(false); });
+  select(location.hash === '#transit' ? 1 : 0);
+</script>
+</html>

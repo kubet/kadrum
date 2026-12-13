@@ -33,6 +33,10 @@
   #kicker { margin: 0 0 2px; font-size: 14px; letter-spacing: .16em; text-transform: uppercase; opacity: .85; }
   #cta { font-size: clamp(17px, 3.4vmin, 22px); }
   .small { font-size: 14px; font-weight: 500; opacity: .92; }
+  #lab { display:flex; align-items:center; justify-content:center; gap:12px; margin-top:10px; border-top:1px solid #fff4; }
+  #lab a { pointer-events:auto; padding:14px 0; color:#fff1b7; text-underline-offset:4px; }
+  #install { font-size:12px; font-variant-numeric:tabular-nums; }
+  @media(max-height:460px) { #panel { padding-top:58px; } #card { padding:12px 20px; } #card p { margin-top:5px; } #lab { margin-top:6px; } }
   #hint { left: 0; right: 0; bottom: max(24px, env(safe-area-inset-bottom)); margin: 0; padding: 0 16px; text-align: center; font-size: clamp(16px, 3vmin, 21px); }
   #stick { left: 0; top: 0; --r: 60px; }
   #stick::before, #knob { content: ""; position: absolute; border-radius: 50%; }
@@ -40,6 +44,61 @@
   #knob { width: 40px; height: 40px; left: -20px; top: -20px; background: rgb(255 255 255 / .55); }
   #nogl { inset: 0; display: grid; place-items: center; padding: 24px; background: #2a1a15; text-align: center; font-weight: 500; }
 </style>
+<script data-kadrum-offline>
+(() => {
+  const sw = navigator.serviceWorker;
+  let running = false, scheduled = false, started = false, current;
+  function update(status) {
+    current = status;
+    if (status.error || status.availableOffline) running = false;
+    dispatchEvent(new CustomEvent('kadrum:offline', { detail: status }));
+    return status;
+  }
+  async function send(command, group) {
+    if (!sw) return update({ error: 'unsupported', availableOffline: false });
+    return new Promise(resolve => {
+      const {port1, port2} = new MessageChannel();
+      const finish = value => {
+        if (!timer) return;
+        clearTimeout(timer);
+        timer = null;
+        port1.close();
+        resolve(update(value));
+      };
+      let timer = setTimeout(() => finish({error:'unavailable', availableOffline:false}), 65000);
+      port1.onmessage = e => finish(e.data);
+      sw.ready.then(r => {
+        if (timer) (sw.controller || r.active).postMessage({kadrumOffline: command, group}, [port2]);
+      }).catch(() => finish({error:'unsupported', availableOffline:false}));
+    });
+  }
+  function schedule() {
+    if (!running || scheduled) return;
+    scheduled = true;
+    const next = async () => {
+      if (running) await send('next');
+      scheduled = false;
+      schedule();
+    };
+    if (window.requestIdleCallback) requestIdleCallback(next, {timeout: 1500});
+    else setTimeout(next, 100);
+  }
+  function resume() {
+    if (!started) dispatchEvent(new Event('kadrum:offline-start'));
+    started = running = true;
+    schedule();
+  }
+  function start() { if (!started) resume(); }
+  window.kadrumOffline = {
+    start, resume, pause() { running = false; }, get running() { return running; },
+    get started() { return started; },
+    get progress() { return current; }, status: () => send('status'), request: group => send('group', group)
+  };
+  sw?.addEventListener('message', e => { if (e.data?.kadrumOffline) update(e.data.kadrumOffline); });
+  addEventListener('kadrum:gameplay-start', start, {once:true});
+  addEventListener('load', () => send('status'), {once:true});
+})();
+</script>
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -60,6 +119,7 @@
     <p id="cta">Tap or press Space to fly</p>
     <p id="controls" class="small">Steer: drag anywhere, arrows / WASD or left stick</p>
     <p id="best" class="small" hidden></p>
+    <div id="lab" hidden><a href="motion.html">Motion lab</a><span id="install" role="status"></span></div>
   </div>
 </div>
 <p id="hint" class="ui" hidden>Drag to steer, or use arrows / WASD<br><span class="small">Rings add points and speed. Rock ends the run.</span></p>

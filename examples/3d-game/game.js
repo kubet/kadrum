@@ -395,6 +395,7 @@ function showPanel() {
   hudEl.hidden = state === 'title' || (state === 'over' && show);
   $('pause').hidden = state !== 'play';
   $('quality').hidden = !show;
+  $('lab').hidden = state === 'title' || pause.has('host') || pause.has('lost');
   if (!show) return;
   if (state === 'title') {
     text('kicker', null);
@@ -482,6 +483,15 @@ function listen() {
     settings: prefs.settings, onGesture: audio.unlock,
   });
   $('quality').textContent = prefs.settings.quality;
+  const lab = $('lab');
+  lab.addEventListener('keydown', e => { if (e.key === 'Enter') e.stopPropagation(); });
+  const approach = () => window.kadrumOffline?.request('motion');
+  lab.addEventListener('focusin', approach);
+  lab.addEventListener('pointerenter', approach);
+  addEventListener('kadrum:offline', ({ detail: p }) => {
+    $('install').textContent = p.error ? 'Online only' : p.availableOffline ? 'Saved offline'
+      : `Saving ${Math.floor(100 * p.bytes / p.totalBytes)}%`;
+  });
   addEventListener('resize', resize);
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
