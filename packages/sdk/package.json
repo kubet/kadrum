@@ -8,6 +8,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./mechanics": {
+      "types": "./dist/mechanics.d.ts",
+      "default": "./dist/mechanics.js"
+    },
     "./min": "./dist/kadrum.min.js"
   },
   "files": ["dist"],

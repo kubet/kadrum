@@ -7,6 +7,7 @@ const SDK_BUDGET = 10 * 1024; // gzip -9, see README "Budgets"
 
 const bundles = [
   { in: 'packages/sdk/src/index.ts', out: 'packages/sdk/dist/kadrum.min.js', budget: SDK_BUDGET },
+  { in: 'packages/sdk/src/mechanics.ts', out: 'packages/sdk/dist/mechanics.min.js', budget: SDK_BUDGET },
   { in: 'packages/host/src/index.ts', out: 'packages/host/dist/kadrum-host.min.js' },
   // Keep the executable a single module; the library still ships as individual modules.
   { in: 'packages/cli/src/bin.ts', out: 'packages/cli/dist/bin.js', node: true, sourcemap: true },
@@ -49,6 +50,8 @@ await cp('packages/directory/src/brand', 'packages/directory/dist/brand', { recu
 await copyFile('packages/sdk/dist/kadrum.min.js', 'examples/canvas-game/kadrum.min.js');
 // `kadrum new` vendors the SDK; `kadrum skill` ships the agent guide with the CLI.
 await copyFile('packages/sdk/dist/kadrum.min.js', 'packages/cli/dist/kadrum.min.js');
+await copyFile('packages/sdk/dist/mechanics.min.js', 'packages/cli/dist/mechanics.min.js');
+await copyFile('packages/sdk/dist/mechanics.min.js', 'examples/3d-game/mechanics.min.js');
 await rm('packages/cli/dist/skill', { recursive: true, force: true });
 await cp('skills/kadrum', 'packages/cli/dist/skill', { recursive: true });
 // The runtime checker embeds every build in both hosts.

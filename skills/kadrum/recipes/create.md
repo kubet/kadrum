@@ -1,5 +1,7 @@
 # Create a game
 
+For a playable 3D starting point use `kadrum new <dir> --template 3d`. See [movement and cameras](mechanics.md) for action input, first- and third-person rigs, settings and saves.
+
 1. `kadrum new <dir> --name "<Title>"`. Keep its structure: `index.html` (surface CSS), `game.js` (game, then platform code), `kadrum.min.js`, `kadrum.json`, `icon.svg`.
 2. Replace the placeholder gameplay in `game.js`. Keep the platform section: sizing, frame loop with clamped `dt`, input, audio unlock, storage, host controls, `k.ready()`.
 3. Design for both input kinds from the start: pointer/touch (big targets, no hover, no right-click) and keyboard. Declare them in `kadrum.json` `input`.

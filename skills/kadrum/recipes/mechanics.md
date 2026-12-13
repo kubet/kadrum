@@ -1,0 +1,35 @@
+# Movement and cameras
+
+`kadrum new coast --template 3d` includes `mechanics.min.js` alongside the protocol. With a bundler use `@kadrum/sdk/mechanics`. All axes and poses are plain objects, not scene nodes. Use metres, seconds, +Y up, forward −Z; positive yaw turns right and positive pitch looks down.
+
+```js
+import { controls, character, thirdPerson, preferences, pauseState,
+         adaptiveQuality, progress } from './mechanics.min.js';
+
+// k is the game's SDK instance. Supply your canvas and ordinary HTML controls.
+const prefs = preferences('coast');
+const input = controls({ surface: canvas, stick, nub, buttons: { jump },
+  settings: prefs.settings, keys: { jump: ['Space'], pause: ['KeyP'] },
+  mouse: { jump: [0] }, pad: { jump: [0], pause: [9] },
+  onGesture(action) { if (action === 'pointer' && !input.touch) input.lock(); } });
+const body = character(), camera = thirdPerson({ raycast });
+const rest = pauseState(k, paused => {
+  input.reset();
+  if (paused) { input.unlock(); k.gameplayStop(); } else k.gameplayStart();
+});
+const quality = adaptiveQuality(), slot = progress('coast', k);
+function frame(dt, elapsedMs) {
+  input.update(dt); // once per frame, even in menus
+  if (input.pressed('pause')) rest.set('menu', !rest.has('menu'));
+  if (rest.paused) return;
+  body.step(dt, input.move, camera.yaw);
+  if (input.pressed('jump')) jumpFromGround();
+  body.y = resolveGroundAndWalls(body);
+  camera.step(dt, body, input.look, { moving: input.move.y > 0 });
+  draw(camera, quality.update(elapsedMs, prefs.settings.quality));
+}
+```
+
+- Give the surface `touch-action:none`. Center `nub` inside `stick`. A right drag, captured mouse or right stick supplies **deltas**; don't multiply look by dt again. Lock needs a user gesture; drag remains available without permission. `pressed` lasts one frame; `held` continues. Bind a new key with `input.remap('jump', ['KeyJ'])` and persist it using `prefs.set({bindings:{...prefs.settings.bindings, jump:['KeyJ']}})`. The same live settings object carries `volume` (0–1), `sensitivity`, `invertY` and `quality` (`auto`, `high`, `low`).
+- Your `raycast(from,to)` returns clear distance in metres or `Infinity`. Include floor, props and closed gates. Supply `lock` as a world point, `center` as a one-frame request or `indoor` for shorter framing. Use the starter's adapter for scene transforms. For first person, use `firstPerson({collide(next,previous){ /* slide next along walls and set next.y */ }})`; set `feet` to the spawn, then `step(dt,input.move,input.look)`. Set `bob:0` for a steady view.
+- `slot.save({v:1,coins}, 'jetty')` records progress and checkpoint together; omit the second argument to keep the checkpoint. `slot.load()` returns `{value,checkpoint,stamp}` or null. Use `await slot.remote()` before continuing for the newer local/host snapshot; request optional `storage`. Never move a player already playing to a late save. Handle sound and round start separately. Call `rest.dispose()` and `input.dispose()` before replacing a game.
