@@ -19,6 +19,41 @@ for (const image of document.querySelectorAll<HTMLImageElement>('[data-game-icon
   if (image.complete && !image.naturalWidth) image.hidden = true;
 }
 
+// A raking light on the wall, never a filter over the games or their controls.
+const wall = document.querySelector<HTMLElement>('.wall')!;
+const torch = wall.querySelector<HTMLElement>('.torch')!;
+const motion = matchMedia('(prefers-reduced-motion: no-preference)');
+const crossing = document.querySelector<HTMLElement>('.procession');
+let pending = 0;
+let pointerX = innerWidth / 2;
+let pointerY = innerHeight / 2;
+function light() {
+  pending = 0;
+  const box = wall.getBoundingClientRect();
+  if (box.bottom <= 0) return;
+  torch.style.setProperty('--x', `${pointerX - box.left}px`);
+  torch.style.setProperty('--y', `${pointerY - box.top}px`);
+}
+function requestLight() {
+  if (motion.matches && !pending) pending = requestAnimationFrame(light);
+}
+addEventListener('pointermove', (event) => {
+  pointerX = event.clientX;
+  pointerY = event.clientY;
+  requestLight();
+}, { passive: true });
+addEventListener('scroll', requestLight, { passive: true });
+if (crossing) {
+  const wake = () => {
+    if (!motion.matches) return;
+    for (const animation of crossing.getAnimations({ subtree: true })) {
+      if (animation.playState === 'finished') animation.play();
+    }
+  };
+  document.querySelector('.feature-media')!.addEventListener('pointerenter', wake);
+  document.querySelector('.feature .primary')!.addEventListener('focus', wake);
+}
+
 // One visit per tab session, so a listing impression and the launch on the detail page join up.
 const newVisit = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('');
 let visit: string;
