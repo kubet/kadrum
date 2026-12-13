@@ -2,6 +2,7 @@ import { open, stat } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { ExportReader, formatBytes, listFiles } from './files.js';
 import { MANIFEST_FILE, validateManifest, type Manifest } from './manifest.js';
+import { budgetFailures, inventory, type Weight } from './offline.js';
 import { imageType, pngSize } from './png.js';
 import { getProfile, type Profile } from './profiles.js';
 import { checkPwaSources, precache, PwaScan } from './pwa.js';
@@ -27,7 +28,7 @@ export interface CheckResult {
   digest: string | null;
   manifest: Manifest | null;
   files: number;
-  size: { total: number; initialEstimate: number };
+  size: { total: number; initialEstimate: number; install?: Weight };
   sdk: boolean;
   diagnostics: Diagnostic[];
 }
@@ -166,7 +167,8 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
 
   // References
   const refs: Ref[] = [];
-  const pwa = profiles.some((p) => p.pwa) && byPath.has(entry) ? new PwaScan(entry, screenshots) : null;
+  const pwa = (manifest?.offline || profiles.some((p) => p.pwa)) && byPath.has(entry)
+    ? new PwaScan(entry, screenshots, manifest?.offline) : null;
   let importMap = false;
   for (const f of files) {
     const kind = kindOf(f.path);
@@ -321,6 +323,19 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
   }
 
   // Sizes
+  if (manifest?.offline || pwa?.version !== undefined) {
+    const { initial: installed, weight, issues } = inventory(files, entry, manifest ?? {}, precache(entryDir, screenshots));
+    for (const message of issues) add({ code: 'pwa.groups', severity: 'error', file: MANIFEST_FILE, message });
+    for (const path of initial) {
+      if (installed.has(path)) continue;
+      weight.initial += byPath.get(path)!;
+      if (manifest?.offline) add({ code: 'pwa.entry', severity: 'error', file: path,
+        message: 'A startup dependency is not in the entry group.', fix: 'Install it with the entry, or load it after play starts.' });
+    }
+    result.size.install = weight;
+    result.size.initialEstimate = weight.initial;
+    for (const d of budgetFailures(manifest?.offline ?? {}, weight)) add({ ...d, severity: 'error', file: MANIFEST_FILE });
+  }
   for (const profile of profiles) {
     let total = result.size.total;
     if (profile.pwa && profile.total?.some((b) => total > b.bytes)) {

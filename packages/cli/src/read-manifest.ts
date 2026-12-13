@@ -16,7 +16,7 @@ export async function readManifest(dir: string) {
     throw new Error(`${MANIFEST_FILE} is not valid JSON: ${(e as Error).message}`);
   }
   const problem = validateManifest(manifest).errors.find(({ path, code }) =>
-    !path || (code !== 'manifest.field.missing' && ['entry', 'id', 'name'].includes(path)));
+    !path || path.startsWith('offline') || (code !== 'manifest.field.missing' && ['entry', 'id', 'name'].includes(path)));
   if (problem) throw new Error(`${MANIFEST_FILE}: ${problem.message}`);
   return { text, manifest };
 }

@@ -1,3 +1,4 @@
+import type { CheckResult } from '@kadrum/cli';
 import { appendFile, cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
@@ -15,6 +16,8 @@ export interface Release {
   entry?: string;
   /** Manifest "screenshots": paths inside this build, served pinned under /sha256-<hex>/. */
   screenshots?: string[];
+  /** Decimal install and whole-export bytes, including worker and listing weight. */
+  size?: CheckResult['size'];
   check: { ok: boolean; errors: number; warnings: number };
   /** Signed record from the publisher: anyone can verify it binds the owner's name to this digest. */
   signed?: { release: import('@kadrum/cli').ReleaseRecord; sig: string };

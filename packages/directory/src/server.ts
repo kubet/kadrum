@@ -92,7 +92,7 @@ async function saveCreation(store: Store, input: Record<string, unknown>, signed
     };
     // Deduplicate files, not signatures: even a re-sign of the same digest advances seq.
     if (signed || !stored) {
-      const release = { digest: d, version: m.version, at: now, entry: m.entry, ...(m.screenshots?.length ? { screenshots: m.screenshots } : {}) };
+      const release = { digest: d, version: m.version, at: now, entry: m.entry, size: r.size, ...(m.screenshots?.length ? { screenshots: m.screenshots } : {}) };
       creation.releases = [...creation.releases, { ...release, check: { ok: r.ok, errors: 0, warnings }, ...(signed ? { signed } : {}) }];
     }
     await store.save(creation);

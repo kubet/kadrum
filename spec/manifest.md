@@ -31,6 +31,7 @@ Lives at the root of the export. JSON Schema: [manifest.schema.json](manifest.sc
 | `description` | no | One sentence for listings, ≤ 160 chars, no line breaks. |
 | `categories` | no | 1–3 different values from the list below. Directories group and list games by them. |
 | `screenshots` | no | Up to 6 relative paths to `.png`, `.jpg`, `.jpeg` or `.webp` files inside the export, no `..`. The first is the cover. 16:9 recommended (1280×720); `kadrum shots` saves up to three distinct frames by default. |
+| `offline` | no | Staged installation and byte limits, described below. Omit for a complete precache. |
 | `presentation.orientation` | no | `landscape`, `portrait`, `any`. |
 | `presentation.aspectRatio` | no | `"W:H"`. |
 | `presentation.resizable` | no | Whether the game handles arbitrary sizes. |
@@ -46,6 +47,8 @@ Lives at the root of the export. JSON Schema: [manifest.schema.json](manifest.sc
 Categories: `action`, `arcade`, `puzzle`, `racing`, `sports`, `shooter`, `platformer`, `strategy`, `simulation`, `adventure`, `rpg`, `card`, `word`, `music`, `casual`.
 
 `kadrum check` also opens each screenshot: a listed file missing from the export is `screenshot.missing`, content that does not match its extension is `screenshot.format` (both errors), and a PNG whose size is not 16:9 is `screenshot.aspect` (warning). See [checks.md](checks.md).
+
+`"offline": {"entry":["game.js"],"deferred":{"music":["audio/"],"courses":["tracks/"]},"initialBytes":3000000,"totalBytes":12000000}`. All fields are optional. Paths are relative to the export, within the entry folder; a trailing slash selects the subtree. Each selector must match, and groups must not overlap. Group names follow `id` rules; `entry` is reserved. The entry HTML and all unassigned installable files are eager. Listed screenshots are not installed. Use integer bytes: **strictly below** `initialBytes` for distinct startup files (including worker and entry install), **at most** `totalBytes` for the whole export including screenshots. Run `pwa` and then `check --profile kadrum,pwa --run --play`; runtime checks cover paths computed by the game.
 
 Unknown top-level fields produce a warning. Prefix extensions with `x-`.
 

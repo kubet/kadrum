@@ -1,11 +1,13 @@
-import { createHash } from 'node:crypto';
+import { createHash, hash } from 'node:crypto';
 import { lstat, readFile, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { loadBrowser } from './browser.js';
 import type { Diagnostic } from './check.js';
 import { compareFiles, ExportReader, listFiles, type ExportFile } from './files.js';
-import { MANIFEST_FILE } from './manifest.js';
+import { GROUP_WORKER, OFFLINE_TAG } from './grouped.js';
+import { MANIFEST_FILE, validateManifest } from './manifest.js';
+import { budgetFailures, inventory, type OfflineGroups, type Weight } from './offline.js';
 import { readManifest } from './read-manifest.js';
 import { blankHtmlComments, blankJsComments, classify, INLINE_SCRIPT } from './refs.js';
 
@@ -166,12 +168,16 @@ export function precache(entryDir: string, screenshots: unknown) {
 }
 
 const cacheVersion = (digest: string) => digest.slice('sha256:'.length, 'sha256:'.length + 16);
+function installVersion(digest: string, offline?: OfflineGroups) {
+  // A nested entry's kadrum.json may be outside the worker scope.
+  return offline ? hash('sha256', digest + JSON.stringify(offline)).slice(0, 16) : cacheVersion(digest);
+}
 // A file name may contain a literal query delimiter, fragment marker or percent escape.
 const fileUrl = (path: string) => encodeURI(path).replace(/[?#]/g, encodeURIComponent);
 
-export function serviceWorker(files: ExportFile[], version: string, reader?: ExportReader): string {
+export function serviceWorker(files: ExportFile[], version: string, reader?: ExportReader, prefix = ''): string {
   const list: string[][] = [];
-  for (const f of files) if (f.path !== SW_FILE) list.push([fileUrl(f.path), reader?.integrity(f.path) ?? '']);
+  for (const f of files) if (f.path !== prefix + SW_FILE) list.push([fileUrl(f.path.slice(prefix.length)), reader?.integrity(f.path) ?? '']);
   return `${SW_MARK} ${version}: generated, do not edit. Regenerate after every build: \`kadrum pwa <export-dir>\`.
 const RELEASE = ${JSON.stringify({ version, files: list })};
 const SCOPE = self.registration.scope;
@@ -264,6 +270,8 @@ export interface PwaResult {
   written: string[];
   kept: string[];
   precached: { files: number; bytes: number };
+  size: Weight;
+  errors: { code: string; message: string }[];
 }
 
 const REGISTER = `<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('${SW_FILE}'))</script>`;
@@ -330,7 +338,8 @@ export async function makePwa(dir: string, { refreshIcons = false }: { refreshIc
   }
   const manifestPath = rel(WEB_MANIFEST);
   const hasManifest = await exists(manifestPath);
-  const html = await readFile(join(dir, entry), 'utf8');
+  const original = await readFile(join(dir, entry), 'utf8');
+  const html = original.replace(/<script data-kadrum-offline>[\s\S]*?<\/script>/, () => kadrumJson.offline ? OFFLINE_TAG : '');
   const { bg } = palette(id);
 
   // Icons
@@ -394,21 +403,39 @@ export async function makePwa(dir: string, { refreshIcons = false }: { refreshIc
   if (!THEME.test(markup)) head.push(`<meta name="theme-color" content="${bg}">`);
   if (!APPLE_ICON.test(markup)) head.push('<link rel="apple-touch-icon" href="apple-touch-icon.png">');
   if (!registers(markup, true)) head.push(REGISTER);
-  if (head.length) {
-    await writeFile(join(dir, entry), intoHead(html, head.join('\n')));
+  if (kadrumJson.offline && !markup.includes(OFFLINE_TAG)) head.push(OFFLINE_TAG);
+  const updated = head.length ? intoHead(html, head.join('\n')) : html;
+  if (updated !== original) {
+    await writeFile(join(dir, entry), updated);
     written.push(entry);
   }
 
   // Service worker: always last, it lists every other file.
-  const cached = (await listFiles(root)).filter((f) => cache.includes(rel(f.path)));
-  const reader = new ExportReader(root);
-  const next = serviceWorker(cached, cacheVersion(await reader.digest(cached)), reader);
+  const files = await listFiles(dir);
+  const { groups, issues, weight, initial } = inventory(files, entry, kadrumJson, cache);
+  if (issues.length) throw new Error(issues.join('\n'));
+  const reader = new ExportReader(dir);
+  const version = installVersion(await reader.digest(files, cache), kadrumJson.offline);
+  const cached = files.filter(f => cache.includes(f.path));
+  let next: string;
+  if (kadrumJson.offline) {
+    const plan = { version, files: cached.map(f => [fileUrl(f.path.slice(cache.prefix.length)), reader.integrity(f.path), f.size, groups.get(f.path) || '']) };
+    next = `${SW_MARK} ${version}: generated, do not edit. Regenerate after every build: \`kadrum pwa <export-dir>\`.\nconst PLAN = ${JSON.stringify(plan)};\n${GROUP_WORKER}`;
+  } else {
+    next = serviceWorker(cached, version, reader, cache.prefix);
+  }
   if (worker === next) kept.push(swPath);
   else {
     await writeFile(join(dir, swPath), next);
     written.push(swPath);
   }
-  return { written, kept, precached: { files: cached.length, bytes: cached.reduce((n, f) => n + f.size, 0) } };
+  const oldBytes = files.find(f => f.path === swPath)?.size ?? 0;
+  const workerBytes = Buffer.byteLength(next);
+  weight.total += workerBytes - oldBytes;
+  weight.initial += workerBytes - oldBytes;
+  initial.delete(swPath);
+  return { written, kept, precached: { files: initial.size, bytes: weight.initial - workerBytes },
+    size: weight, errors: budgetFailures(kadrumJson.offline ?? {}, weight) };
 }
 
 // ---------- Static checks (profile "pwa") ----------
@@ -445,10 +472,12 @@ export class PwaScan {
   html?: string;
   version?: string;
   registers = false;
+  offline?: OfflineGroups;
   readonly entryDir: string;
   readonly swPath: string;
 
-  constructor(readonly entry: string, public screenshots?: unknown) {
+  constructor(readonly entry: string, public screenshots?: unknown, offline?: OfflineGroups) {
+    if (offline) this.offline = offline;
     this.entryDir = posix.dirname(entry);
     this.swPath = posix.join(this.entryDir, SW_FILE);
   }
@@ -483,7 +512,10 @@ export async function checkPwa(dir: string, files: ExportFile[], entry: string):
   if (scan.version !== undefined && has.has(MANIFEST_FILE)) {
     const text = await reader.text(MANIFEST_FILE);
     try {
-      scan.screenshots = JSON.parse(text)?.screenshots;
+      const parsed = JSON.parse(text);
+      scan.screenshots = parsed?.screenshots;
+      const offline = validateManifest(parsed).manifest?.offline;
+      if (offline) scan.offline = offline;
     } catch {
       // check() reports malformed kadrum.json; it cannot supply screenshot exclusions.
     }
@@ -581,9 +613,12 @@ export async function checkPwaSources(reader: ExportReader, files: ExportFile[],
   if (!scan.registers) {
     add({ code: 'pwa.service-worker', severity: 'error', message: 'No service worker registration: the game does not start offline.', fix });
   }
+  if (scan.offline && (scan.version === undefined || !html.includes(OFFLINE_TAG))) {
+    add({ code: 'pwa.groups', severity: 'error', file: entry, message: 'Grouped offline play needs the generated controller and worker.', fix });
+  }
   if (scan.version !== undefined) {
     const cache = precache(entryDir, scan.screenshots);
-    if (scan.version !== cacheVersion(await reader.digest(files, cache))) {
+    if (scan.version !== installVersion(await reader.digest(files, cache), scan.offline)) {
       add({ code: 'pwa.sw-stale', severity: 'error', file: swPath, message: 'sw.js lists an older build: players would keep the old files, and new ones are missing offline.', fix });
     }
   }

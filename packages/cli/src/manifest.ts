@@ -1,3 +1,5 @@
+import type { OfflineGroups } from './offline.js';
+
 export const MANIFEST_FILE = 'kadrum.json';
 export const SUPPORTED_PROTOCOLS = [1];
 
@@ -24,6 +26,7 @@ export interface Manifest {
   categories?: Category[];
   /** Paths inside the export, 16:9 recommended. The first is the cover. */
   screenshots?: string[];
+  offline?: OfflineGroups;
   presentation?: { orientation?: 'landscape' | 'portrait' | 'any'; aspectRatio?: string; resizable?: boolean };
   input?: Input[];
   capabilities?: { required?: string[]; optional?: string[] };
@@ -57,6 +60,7 @@ const KNOWN = new Set([
   'description',
   'categories',
   'screenshots',
+  'offline',
   'presentation',
   'input',
   'capabilities',
@@ -158,6 +162,34 @@ export function validateManifest(value: unknown): { manifest: Manifest | null; e
         else if (!IMAGE.test(v)) err('manifest.field.value', at, `Screenshot "${v}" must be a .png, .jpg or .webp file.`);
         else if (list.indexOf(v) !== i) err('manifest.field.value', at, `Screenshot "${v}" is listed twice.`);
       });
+    }
+  }
+
+  if (m.offline !== undefined) {
+    const o = m.offline;
+    const invalid = (path: string, message: string) => err('manifest.field.value', path, message);
+    const paths = (list: unknown, path: string) => {
+      if (!Array.isArray(list) || !list.length || list.some(s => typeof s !== 'string' || !s.trim() || outside(s) || s.includes('\\'))) {
+        invalid(path, `"${path}" must list relative file paths or folders ending in "/".`);
+      }
+    };
+    if (!isObject(o)) err('manifest.field.type', 'offline', '"offline" must be an object.');
+    else {
+      for (const key of Object.keys(o)) {
+        if (!['entry', 'deferred', 'initialBytes', 'totalBytes'].includes(key)) invalid(`offline.${key}`, `Unknown offline option "${key}".`);
+      }
+      for (const key of ['initialBytes', 'totalBytes']) {
+        const n = o[key];
+        if (n !== undefined && (typeof n !== 'number' || !Number.isSafeInteger(n) || n <= 0)) invalid(`offline.${key}`, `"${key}" must be a positive number of whole bytes.`);
+      }
+      if (o.entry !== undefined) paths(o.entry, 'offline.entry');
+      if (o.deferred !== undefined) {
+        if (!isObject(o.deferred)) err('manifest.field.type', 'offline.deferred', 'Use named groups of paths.');
+        else for (const [id, list] of Object.entries(o.deferred)) {
+          if (!ID.test(id) || id === 'entry') invalid(`offline.deferred.${id}`, `Invalid deferred group id "${id}".`);
+          paths(list, `offline.deferred.${id}`);
+        }
+      }
     }
   }
 

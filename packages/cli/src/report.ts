@@ -1,10 +1,9 @@
 import { check, networkAtRuntime, type CheckResult, type Diagnostic } from './check.js';
-import { formatBytes } from './files.js';
 import { PROFILES } from './profiles.js';
 import type { RunResult } from './run.js';
 
 export interface Report {
-  build: { id: string | null; version: string | null; digest: string | null; files: number; total: number; initialEstimate: number };
+  build: { id: string | null; version: string | null; digest: string | null; files: number } & CheckResult['size'];
   protocol: number | null;
   multiplayerCompat: string | null;
   sdk: boolean;
@@ -41,7 +40,7 @@ export function releaseReport(base: CheckResult, runtime: RunResult | null): Rep
     for (const d of networkAtRuntime(runtime.external, base.profiles)) if (d.severity === 'error') record(d);
   }
   return {
-    build: { id: m?.id ?? null, version: m?.version ?? null, digest: base.digest, files: base.files, total: base.size.total, initialEstimate: base.size.initialEstimate },
+    build: { id: m?.id ?? null, version: m?.version ?? null, digest: base.digest, files: base.files, ...base.size },
     protocol: m?.kadrum ?? null,
     multiplayerCompat: m?.multiplayer?.compat ?? null,
     sdk: base.sdk,
@@ -60,7 +59,7 @@ export function reportMarkdown(r: Report): string {
     `# Release report: ${b.id ?? '(no manifest)'} ${b.version ?? ''}`.trimEnd(),
     '',
     `- Build: \`${b.digest}\``,
-    `- Files: ${b.files}, ${formatBytes(b.total)} total, ~${formatBytes(b.initialEstimate)} initial (static estimate)`,
+    `- Files: ${b.files}, ${b.total} B total, ${b.initialEstimate} B initial (static estimate)${b.install ? `, ${b.install.listing} B of total for listings` : ''}`,
     `- Protocol: ${r.protocol ?? 'none'} · Multiplayer compat: ${r.multiplayerCompat ?? 'n/a'} · SDK: ${r.sdk ? 'yes' : 'no'}`,
     `- Requires: ${r.requires.length ? r.requires.join(', ') : 'nothing'}`,
     '',
@@ -79,6 +78,10 @@ export function reportMarkdown(r: Report): string {
       `- Standalone: load ${ms(r.runtime.standalone.load)}`,
       '',
     );
+    for (const [label, probe] of [['Host', e], ['Independent', r.runtime.independent], ['Standalone', r.runtime.standalone]] as const) {
+      const traffic = probe.firstPlay;
+      if (traffic) lines.push(`- ${label}: ${traffic.bytes} B through ${traffic.boundary} including install; ${traffic.requestedBytes} B requested (${traffic.workerBytes} B by the worker, uncompressed).`);
+    }
     if (r.runtime.pwa) {
       const { installable, offlineLoad } = r.runtime.pwa;
       lines.push(`- PWA: installable ${installable === null ? 'unknown' : installable ? 'yes' : 'no'}, offline load ${ms(offlineLoad)}`, '');

@@ -25,6 +25,7 @@ Every finding: `{code, severity, message, file?, line?, evidence?, fix?, profile
 | `network.forbidden` | error | Same, under a profile that forbids network |
 | `size.initial`, `size.total` | per profile | Over a budget |
 | `size.initial-unverified` | info | Static estimate under budget, total over it |
+| `pwa.groups`, `pwa.entry` | error | Invalid installation groups, missing controller or an entry dependency outside the small install |
 
 HTML attributes (quoted or not), CSS `url()`/`@import`, JS module specifiers and workers resolve against their own file; other JS string literals that look like asset paths are a heuristic (warning) and resolve against the document or the script. Paths built at runtime are invisible statically; `--run` covers them.
 
@@ -51,6 +52,8 @@ Serves the export under a sub-path (`/kadrum-check/`), as portals and the direct
 | `runtime.standalone-timeout` | error | Top-level load did not finish |
 
 Measurements: `hello`, `ready`, `gameplay-start` in each host (ms from launch) and standalone `load`. Comments in JS and HTML are skipped by static scanning.
+
+`size.install` reports uncompressed bytes for the initial installation (worker included), deferred groups, listing, and whole export. `firstPlay` in each local probe unions initial files with observed game and worker requests through `gameplay-start` (else `ready`, else the load probe). See `boundary` for the actual cut. `requestedBytes` counts requests including repeats, `workerBytes` the observable service worker subset, both valued at export file sizes, not compressed network traffic. `extra` names observed dependencies outside the entry installation; a grouped export must move them into the entry or delay their use. Screenshots count toward total even when not requested. Custom byte limits apply independently of platform guidance.
 
 ## Profiles
 
@@ -86,5 +89,6 @@ With `--run`, in a fresh browser profile:
 | `pwa.sw-inactive` | error | No service worker active within 10 s |
 | `pwa.not-installable` | error | Chromium's own installability errors (`Page.getInstallabilityErrors`) |
 | `pwa.offline` | error | With the network off, the reload fails, or a same-origin request does |
+| `pwa.incomplete` | error | `--play`: idle completion did not finish, or reported an error |
 
 Figures as published by each platform, checked 2026-12-12. A Verse-connected build targeting GameSnacks needs an explicit decision; `--profile gamesnacks` surfaces it before publishing.

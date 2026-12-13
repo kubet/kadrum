@@ -29,7 +29,7 @@ const JS_NET_CALL = /\b(?:fetch|WebSocket|EventSource|importScripts|import)\s*\(
 const JS_WS = /(["'`])(wss?:\/\/[^"'`\s]+)\1/g;
 // import x from '…' · export … from '…' · import '…' · import('…') · new Worker('…') · new URL('…', import.meta.url)
 const JS_MODULE =
-  /(?<![\w$.'"`])(?:(?:import|export)\b[\w\s{},*$]*?\bfrom\s*|import\s*\(?\s*|new\s+(?:Shared)?Worker\s*\(\s*|new\s+URL\s*\(\s*(?=["'`][^"'`]+["'`]\s*,\s*import\.meta\.url))(["'`])([^"'`\s(){}[\];,=<>?#]+(?:[?#][^"'`\s]*)?)\1/g;
+  /(?<![\w$.'"`])(?:(?:import|export)\b[\w\s{},*$]*?\bfrom\s*|import\s*\(?\s*|new\s+(?:Shared)?Worker\s*\(\s*|new\s+URL\s*\(\s*(?=["'`][^"'`]+["'`]\s*,\s*import\.meta\.url))(["'`])([^"'`\s(){}[\];,=<>?#]+(?:[?#][^"'`\s]*)?)\1(?!\s*\+)/g;
 const IMPORT_MAP = /<script\b[^>]*\btype\s*=\s*["']?importmap/i;
 const IGNORED_LINK_REL = /\brel\s*=\s*["']?(?:canonical|alternate|author|license|help|search)\b/i;
 

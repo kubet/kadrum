@@ -4,6 +4,7 @@ import type { Browser, Page } from 'playwright-core';
 import type { Diagnostic } from './check.js';
 import { loadBrowser } from './browser.js';
 import { listen, serve, type Served } from './serve.js';
+import { exportTraffic, LIFECYCLE, type FirstPlay, type TrafficProbe } from './traffic.js';
 
 export interface RunOptions {
   /** Export folder to serve locally. Ignored when `url` is set. */
@@ -22,6 +23,7 @@ export interface Startup {
   hello: number | null;
   ready: number | null;
   gameplayStart: number | null;
+  firstPlay?: FirstPlay;
 }
 
 export interface RunResult {
@@ -30,9 +32,9 @@ export interface RunResult {
   embedded: Startup;
   /** Inside the independent host (conformance/independent-host), written from the spec alone. */
   independent: Startup;
-  standalone: { load: number | null };
+  standalone: { load: number | null; firstPlay?: FirstPlay };
   /** Profile "pwa": service worker active, Chromium's installability verdict, offline reload. */
-  pwa?: { serviceWorker: boolean; installable: boolean | null; offlineLoad: number | null; offlineFailed: string[] };
+  pwa?: { serviceWorker: boolean; installable: boolean | null; offlineLoad: number | null; offlineFailed: string[]; availableOffline?: boolean };
   /** Every URL on another origin than the game's that the build requested, in any run. */
   external: string[];
   diagnostics: Diagnostic[];
@@ -193,11 +195,13 @@ interface EmbedOptions {
   add: (d: Diagnostic) => void;
   prefix: string;
   external: Set<string>;
+  traffic: TrafficProbe | undefined;
 }
 
 async function embed(browser: Browser, url: string, gameUrl: string, origin: string, o: EmbedOptions) {
   const { timeout, add, prefix } = o;
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const finish = await o.traffic?.(page, prefix, add);
   watch(page, origin, add, prefix, o.external, new URL(url).origin + '/');
   page.on('response', (r) => {
     if (r.url() !== gameUrl) return;
@@ -213,22 +217,44 @@ async function embed(browser: Browser, url: string, gameUrl: string, origin: str
   if (o.play && ready !== null) await startPlay(page, gameUrl);
   await page.waitForTimeout(1000); // Include errors and late requests after startup.
   const timeline = await page.evaluate(() => (globalThis as HarnessWindow).__kadrum.timeline);
+  const firstPlay = await finish?.();
   await page.close();
   for (const e of timeline.filter((e) => e.stage === 'error')) {
     add({ code: 'runtime.game-error', severity: e.data?.code === 'capability_missing' ? 'warning' : 'error', message: `${prefix}: game reported ${e.data?.code}: ${e.data?.message}` });
   }
-  return { hello, ready, gameplayStart: timeline.find((e) => e.stage === 'gameplay-start')?.t ?? null };
+  return { hello, ready, gameplayStart: timeline.find((e) => e.stage === 'gameplay-start')?.t ?? null, ...(firstPlay && { firstPlay }) };
 }
 
-async function standalone(browser: Browser, gameUrl: string, origin: string, { add, external, timeout }: EmbedOptions) {
+async function playStandalone(page: Page, timeout: number) {
+  // An entry installation can finish before the game's async startup graph.
+  // Old SDKs lack standalone events; allow those to start by explicit gesture.
+  if (!await page.waitForFunction('window.__kadrumTimes?.ready', null, {timeout:Math.min(timeout, 1500)}).catch(() => null)
+      && !await page.evaluate('!!window.kadrumOffline')) return;
+  if (await page.evaluate(`window.__kadrumTimes?.['gameplay-start'] || window.kadrumOffline?.started`)) return;
+  const start = page.getByText(/^\s*(click|tap|press)?\s*(to\s+)?(start|play|begin|continue)\b/i).first();
+  const started = () => page.waitForFunction(`window.__kadrumTimes?.['gameplay-start'] || window.kadrumOffline?.started`, null, {timeout:350}).catch(() => null);
+  if (await start.isVisible()) {
+    await start.click({timeout:1000}).catch(() => {});
+    if (await started()) return;
+  }
+  const { width, height } = page.viewportSize() ?? { width:1280, height:720 };
+  await page.mouse.click(width / 2, height / 2);
+  if (!await started()) await page.keyboard.press('Space');
+}
+
+async function standalone(browser: Browser, gameUrl: string, origin: string, { add, external, timeout, traffic, play }: EmbedOptions) {
   const page = await browser.newPage();
+  const finish = await traffic?.(page, 'standalone', add);
+  if (play && !traffic) await page.addInitScript(LIFECYCLE);
   watch(page, origin, add, 'standalone', external, origin);
   const start = Date.now();
   const load = await page.goto(gameUrl, { timeout }).then(() => Date.now() - start, () => null);
   if (load === null) add({ code: 'runtime.standalone-timeout', severity: 'error', message: `Standalone load did not finish within ${timeout} ms.` });
+  if (play && load !== null) await playStandalone(page, timeout);
   await page.waitForTimeout(1000);
+  const firstPlay = await finish?.();
   await page.close();
-  return { load };
+  return { load, ...(firstPlay && {firstPlay}) };
 }
 
 export function run(options: RunOptions): Promise<RunResult> {
@@ -241,12 +267,13 @@ export function run(options: RunOptions): Promise<RunResult> {
     // Collect in probe order, not in the order their network requests finish.
     const diagnostics: Diagnostic[] = [], second: Diagnostic[] = [], solo: Diagnostic[] = [], offline: Diagnostic[] = [];
     const add = (d: Diagnostic) => diagnostics.push(d);
-    const probe = (prefix: string, group: Diagnostic[]): EmbedOptions => ({ timeout, play, external, prefix, add: (d) => group.push(d) });
+    const traffic = options.dir && !options.url ? await exportTraffic(options.dir, gameUrl, options.entry ?? 'index.html') : undefined;
+    const probe = (prefix: string, group: Diagnostic[]): EmbedOptions => ({ timeout, play, external, prefix, traffic, add: (d) => group.push(d) });
     const [embedded, independent, top, pwa] = await Promise.all([
       embed(browser, host, gameUrl, origin, probe('embedded', diagnostics)),
       embed(browser, host + 'independent', gameUrl, origin, probe('independent host', second)),
       standalone(browser, gameUrl, origin, probe('standalone', solo)),
-      options.pwa ? pwaRuntime(browser, gameUrl, origin, timeout, (d) => offline.push(d)) : undefined,
+      options.pwa ? pwaRuntime(browser, gameUrl, origin, timeout, play, (d) => offline.push(d)) : undefined,
     ]);
     diagnostics.push(...second);
 
@@ -275,10 +302,11 @@ export function run(options: RunOptions): Promise<RunResult> {
   });
 }
 
-async function pwaRuntime(browser: Browser, gameUrl: string, origin: string, timeout: number, add: (d: Diagnostic) => void) {
-  const out = { serviceWorker: false, installable: null as boolean | null, offlineLoad: null as number | null, offlineFailed: [] as string[] };
+async function pwaRuntime(browser: Browser, gameUrl: string, origin: string, timeout: number, play: boolean, add: (d: Diagnostic) => void) {
+  const out: NonNullable<RunResult['pwa']> = { serviceWorker: false, installable: null, offlineLoad: null, offlineFailed: [] };
   const context = await browser.newContext();
   const page = await context.newPage();
+  await page.addInitScript(LIFECYCLE);
   const fix = 'Run `kadrum pwa <export-dir>` after each build.';
   try {
     if (!(await page.goto(gameUrl, { timeout }).then(() => true, () => false))) {
@@ -306,6 +334,15 @@ async function pwaRuntime(browser: Browser, gameUrl: string, origin: string, tim
     }
 
     if (out.serviceWorker) {
+      const grouped = play && await page.evaluate('!!window.kadrumOffline');
+      if (grouped) {
+        await playStandalone(page, timeout);
+        const status = await page.waitForFunction(`window.kadrumOffline.progress?.availableOffline || window.kadrumOffline.progress?.error`, null, {timeout})
+          .then(h => h.jsonValue(), () => 'timeout');
+        out.availableOffline = status === true;
+        if (!out.availableOffline) add({ code: 'pwa.incomplete', profile: 'pwa', severity: 'error',
+          message: `Offline groups did not finish after play (${status}).`, fix: 'Start kadrumOffline on first play and check its progress and errors.' });
+      }
       await context.setOffline(true);
       page.on('requestfailed', (r) => {
         if (r.url().startsWith(origin)) out.offlineFailed.push(r.url());
@@ -316,6 +353,7 @@ async function pwaRuntime(browser: Browser, gameUrl: string, origin: string, tim
       const t0 = Date.now();
       const ok = await page.reload({ timeout }).then((r) => !!r?.ok(), () => false);
       out.offlineLoad = ok ? Date.now() - t0 : null;
+      if (ok && grouped) await playStandalone(page, timeout);
       await page.waitForTimeout(1000); // late requests (lazy assets) count too
       if (!ok) add({ code: 'pwa.offline', severity: 'error', profile: 'pwa', message: 'The game does not load offline.', fix });
       for (const url of out.offlineFailed) {

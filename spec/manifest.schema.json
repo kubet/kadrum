@@ -25,6 +25,20 @@
       "uniqueItems": true,
       "items": { "type": "string", "pattern": "^(?![a-zA-Z][a-zA-Z0-9+.-]*:)(?![/\\\\])(?!.*(?:^|[/\\\\])\\.\\.(?:[/\\\\]|$)).+\\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])$" }
     },
+    "offline": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "entry": { "$ref": "#/$defs/offlinePaths" },
+        "deferred": {
+          "type": "object",
+          "propertyNames": { "pattern": "^(?!entry$)[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$" },
+          "additionalProperties": { "$ref": "#/$defs/offlinePaths" }
+        },
+        "initialBytes": { "type": "integer", "minimum": 1 },
+        "totalBytes": { "type": "integer", "minimum": 1 }
+      }
+    },
     "presentation": {
       "type": "object",
       "properties": {
@@ -63,6 +77,10 @@
   },
   "patternProperties": { "^x-": {} },
   "$defs": {
+    "offlinePaths": {
+      "type": "array", "minItems": 1,
+      "items": { "type": "string", "pattern": "^(?![a-zA-Z][a-zA-Z0-9+.-]*:)(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?=.*\\S)[^\\\\]+$" }
+    },
     "capabilities": {
       "type": "array",
       "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$" },

@@ -3,7 +3,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { digest, encodePng, identity, pack, publishDirectory, verifyRelease } from '@kadrum/cli';
+import { digest, encodePng, identity, makePwa, pack, publishDirectory, verifyRelease } from '@kadrum/cli';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addCreation, metrics, startDirectory, Store, type Creation, type Event } from '../src/index.js';
 
@@ -89,6 +89,29 @@ describe('directory', () => {
     expect(creation).toMatchObject({ id: 'kadrum.example.dodge', kind: 'build', sdk: true, input: ['keyboard', 'touch'] });
     await addCreation(d.store, { dir: example, creator: 'kadrum' });
     expect(d.store.creations.get(creation.id)!.releases).toHaveLength(1);
+  });
+
+  it('enforces the staged install limit and serves deferred content on both build paths', async () => {
+    const dir = await gameCopy('test.staged');
+    try {
+      const path = join(dir, 'kadrum.json');
+      const manifest = JSON.parse(await readFile(path, 'utf8'));
+      const offline = {initialBytes:3_000_000, totalBytes:12_000_000, deferred:{far:['far.bin']}};
+      await writeFile(path, JSON.stringify({...manifest, offline}));
+      await writeFile(join(dir, 'far.bin'), Buffer.alloc(3_000_000));
+      const {size} = await makePwa(dir);
+      const {creation} = await addCreation(d.store, {dir});
+      const release = creation.releases[0]!;
+      expect(release.size?.install).toEqual(size);
+      for (const prefix of [creation.id, release.digest.replace(':','-')]) {
+        const response = await fetch(`${d.gameUrl}${prefix}/far.bin`, {method:'HEAD'});
+        expect(response.headers.get('content-length')).toBe('3000000');
+      }
+      await writeFile(path, JSON.stringify({...manifest, offline:{...offline, deferred:{}}}));
+      await makePwa(dir);
+      await expect(addCreation(d.store, {dir})).rejects.toThrow('size.initial');
+      expect(d.store.creations.get(creation.id)!.releases).toHaveLength(1);
+    } finally { await rm(dir, {recursive:true, force:true}); }
   });
 
   it('adds an external URL with an availability check', async () => {

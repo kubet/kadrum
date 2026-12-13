@@ -162,16 +162,21 @@ async function main(): Promise<number> {
       if (rt) diagnostics.push(...rt.diagnostics, ...networkAtRuntime(rt.external, profiles));
       const ok = !diagnostics.some((d) => d.severity === 'error');
       if (o.json) return print({ ...r, ok, runtime: rt, diagnostics }), ok ? 0 : 1;
-      if (r.digest) print(`${r.files} files, ${formatBytes(r.size.total)} total, ~${formatBytes(r.size.initialEstimate)} initial  ${r.digest}`);
+      if (r.digest) print(`${r.files} files, ${r.size.total} B total, ${r.size.initialEstimate} B initial estimate${r.size.install ? `, ${r.size.install.listing} B listing` : ''}  ${r.digest}`);
       const ms = (v: number | null) => (v === null ? 'unknown' : `${Math.round(v)} ms`);
       if (rt) {
         print(`@kadrum/host:      hello ${ms(rt.embedded.hello)}, ready ${ms(rt.embedded.ready)}`);
         print(`independent host:  hello ${ms(rt.independent.hello)}, ready ${ms(rt.independent.ready)}`);
         print(`standalone:        load ${ms(rt.standalone.load)}`);
+        for (const [label, probe] of [['host', rt.embedded], ['independent', rt.independent], ['standalone', rt.standalone]] as const) {
+          const t = probe.firstPlay;
+          if (t) print(`${label} first play: ${t.bytes} B through ${t.boundary} incl. install; ${t.requestedBytes} B requested (${t.workerBytes} B worker, uncompressed)`);
+        }
         if (o.play) print(`gameplay-start:    ${ms(rt.embedded.gameplayStart)} (@kadrum/host), ${ms(rt.independent.gameplayStart)} (independent)`);
         if (rt.pwa) {
           const installable = rt.pwa.installable === null ? 'unknown' : rt.pwa.installable ? 'yes' : 'no';
           print(`pwa:               service worker ${rt.pwa.serviceWorker ? 'active' : 'none'}, installable ${installable}, offline load ${ms(rt.pwa.offlineLoad)}`);
+          if (rt.pwa.availableOffline !== undefined) print(`all groups offline: ${rt.pwa.availableOffline ? 'yes' : 'no'}`);
         }
       }
       // Group repeats of one code in one file: show two, count the rest. --json keeps everything.
@@ -210,11 +215,14 @@ async function main(): Promise<number> {
     }
     case 'pwa': {
       const r = await makePwa(dir, { refreshIcons: !!o['refresh-icons'] });
-      if (o.json) return print(r), 0;
+      if (o.json) return print(r), r.errors.length ? 1 : 0;
       if (r.written.length) print(`wrote   ${r.written.join(', ')}`);
       if (r.kept.length) print(`kept    ${r.kept.join(', ')}`);
-      print(`precache ${r.precached.files} files, ${formatBytes(r.precached.bytes)} (excludes listing screenshots)\nnext    ${verify}`);
-      return 0;
+      print(`precache ${r.precached.files} files, ${formatBytes(r.precached.bytes)} (excludes listing screenshots)`);
+      print(`${r.size.initial} B initial including worker, ${r.size.total} B total including ${r.size.listing} B listing`);
+      for (const error of r.errors) print(`${error.code}: ${error.message}`);
+      print(`next    ${verify}`);
+      return r.errors.length ? 1 : 0;
     }
     case 'shots': {
       const at = o.at?.split(',').map((x) => x.trim() ? Number(x) * 1000 : NaN);

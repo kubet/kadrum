@@ -50,6 +50,34 @@ export class KadrumError extends Error {
 type Listener = (value?: unknown) => void;
 type EventName = Control | 'attach';
 
+/** Set by `kadrum pwa` for games using grouped offline installation. */
+export interface OfflineProgress {
+  availableOffline: boolean;
+  version?: string;
+  bytes?: number;
+  totalBytes?: number;
+  files?: number;
+  totalFiles?: number;
+  error?: 'quota' | 'missing' | 'corrupt' | 'offline-miss' | 'network' | 'unsupported' | 'unavailable';
+  path?: string;
+}
+
+export interface OfflineInstall {
+  readonly started: boolean;
+  readonly running: boolean;
+  readonly progress: OfflineProgress | undefined;
+  start(): void;
+  pause(): void;
+  resume(): void;
+  status(): Promise<OfflineProgress>;
+  request(group: string): Promise<OfflineProgress>;
+}
+
+declare global {
+  interface Window { kadrumOffline?: OfflineInstall }
+  interface WindowEventMap { 'kadrum:offline': CustomEvent<OfflineProgress> }
+}
+
 export interface Kadrum {
   /** 'standalone' when top-level, 'framed' when inside another page. Framed does not imply a Kadrum host. */
   readonly mode: Mode;
@@ -124,8 +152,14 @@ export function kadrum({ required = [], optional = [], transport = windowTranspo
         send('call', { session, id, capability, method, args });
       });
     },
-    ready: () => send('ready'),
-    gameplayStart: () => send('gameplay-start'),
+    ready() {
+      send('ready');
+      globalThis.dispatchEvent?.(new Event('kadrum:ready'));
+    },
+    gameplayStart() {
+      send('gameplay-start');
+      globalThis.dispatchEvent?.(new Event('kadrum:gameplay-start'));
+    },
     gameplayStop: () => send('gameplay-stop'),
     complete: (data) => send('complete', data === undefined ? undefined : { data }),
     event: (name, data) => send('event', data === undefined ? { name } : { name, data }),
