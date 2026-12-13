@@ -52,9 +52,11 @@ describe('frame input', () => {
     key('keyup', 'KeyJ');
     input.update(dt);
     expect(input.pressed('attack')).toBe(true);
+    expect(input.released('attack')).toBe(true);
     expect(input.held('attack')).toBe(false);
     input.update(dt);
     expect(input.pressed('attack')).toBe(false);
+    expect(input.released('attack')).toBe(false);
     key('keydown', 'KeyJ');
     input.update(dt);
     key('keydown', 'KeyJ', { repeat: true });
@@ -63,8 +65,38 @@ describe('frame input', () => {
     input.update(dt);
     expect(input.held('attack')).toBe(true);
     expect(input.pressed('attack')).toBe(false);
+    expect(input.released('attack')).toBe(false);
     key('keyup', 'Enter');
     expect(input.held('attack')).toBe(false);
+    input.update(dt);
+    expect(input.released('attack')).toBe(true);
+  });
+
+  it('combines look bindings with right-stick rates before scaling and inverting look', () => {
+    const { surface, key, navigator } = browser();
+    const input = controls({
+      surface, keys: { lookRight: ['KeyL'], lookUp: ['KeyI'], lookDown: ['KeyK'] },
+      turnRate: { x: 4, y: 3 }, settings: { sensitivity: .5, invertY: true },
+    });
+    key('keydown', 'KeyL');
+    key('keydown', 'KeyI');
+    input.update(.1);
+    expect(input.device).toBe('keyboard');
+    expect(input.turn).toEqual({ x: 1, y: -1 });
+    expect(input.look.x).toBeCloseTo(.2);
+    expect(input.look.y).toBeCloseTo(.15);
+    const device = { connected: true, axes: [0, 0, .6, .8] };
+    navigator.getGamepads.mockReturnValue([device as unknown as Gamepad]);
+    input.update(.2);
+    expect(input.device).toBe('pad');
+    expect(input.turn.x).toBe(1);
+    expect(input.turn.y).toBeCloseTo(-.2);
+    expect(input.look.y).toBeCloseTo(.06);
+    key('keydown', 'KeyK');
+    device.axes = [0, 0, 0, 0];
+    input.update(dt);
+    expect(input.turn.y).toBe(0);
+    expect(input.device).toBe('keyboard');
   });
 
   it('applies saved keyboard overrides, remaps held actions independently and caps diagonals', () => {
@@ -135,6 +167,57 @@ describe('touch and drag', () => {
     expect(input.tap).toBeNull();
   });
 
+  it('lets only the initiating finger drag and finish a button alongside a free stick and look', () => {
+    const { surface, element, win, pointer } = browser();
+    const aim = element(), onDrag = vi.fn();
+    const input = controls({ surface, buttons: { aim }, onDrag, radius: 50, touchSpan: 3 });
+    pointer(surface, 'pointerdown', 1, 150, 300);
+    pointer(aim, 'pointerdown', 2, 650, 200);
+    pointer(aim, 'pointerdown', 3, 680, 230);
+    pointer(surface, 'pointerdown', 4, 500, 300);
+    pointer(win, 'pointermove', 1, 165, 280);
+    pointer(win, 'pointermove', 2, 660, 170);
+    pointer(win, 'pointermove', 3, 700, 230);
+    pointer(win, 'pointermove', 4, 540, 300);
+    pointer(win, 'pointerup', 2, 665, 175);
+    input.update(dt);
+    expect(input.device).toBe('touch');
+    expect(input.stick).toEqual({ x: 150, y: 300, dx: .3, dy: -.4 });
+    expect(input.look.x).toBeCloseTo(.3);
+    expect(input.look.y).toBe(0);
+    expect(onDrag.mock.calls).toEqual([['aim', 10, -30, 'touch'], ['aim', 5, 5, 'touch']]);
+    expect(input.pressed('aim')).toBe(true);
+    expect(input.released('aim')).toBe(true);
+    expect(input.held('aim')).toBe(false);
+    pointer(win, 'pointercancel', 3, 700, 230);
+    pointer(win, 'pointerup', 1, 165, 280);
+    input.update(dt);
+    expect(input.cancelled('aim')).toBe(false);
+    expect(input.stick).toBeNull();
+  });
+
+  it.each(['pointercancel', 'lostpointercapture'])('cancels a button without a final drag on %s', type => {
+    const { surface, element, win, pointer } = browser();
+    const aim = element(), onDrag = vi.fn();
+    const input = controls({ surface, buttons: { aim }, onDrag });
+    pointer(aim, 'pointerdown', 1, 100, 100);
+    input.update(dt);
+    pointer(win, type, 1, 0, 0);
+    pointer(win, 'pointerup', 1, 0, 0);
+    input.update(dt);
+    expect(onDrag).not.toHaveBeenCalled();
+    expect(input.cancelled('aim')).toBe(true);
+    expect(input.released('aim')).toBe(false);
+    expect(input.held('aim')).toBe(false);
+    pointer(aim, 'pointerdown', 2, 100, 100);
+    pointer(win, 'pointerup', 2, 100, 100);
+    input.reset();
+    expect(input.cancelled('aim')).toBe(false);
+    input.update(dt);
+    expect(input.pressed('aim')).toBe(false);
+    expect(input.released('aim')).toBe(false);
+  });
+
   it('respects surface offsets and accepts short, still world taps on either side only', () => {
     const { surface, win, pointer } = browser();
     const onGesture = vi.fn();
@@ -185,6 +268,71 @@ describe('touch and drag', () => {
 });
 
 describe('desktop', () => {
+  it('claims a primary drag on down, including a fast release, and can leave the next drag for look', () => {
+    const { surface, win, pointer } = browser();
+    let aiming = true;
+    const onDrag = vi.fn();
+    const input = controls({ surface, mouse: { aim: [0] }, mouseScale: .01,
+      mouseHold: button => button === 0 && aiming, onDrag });
+    pointer(surface, 'pointerdown', 1, 400, 200, mouse);
+    expect(input.held('aim')).toBe(true);
+    aiming = false;
+    pointer(win, 'pointermove', 1, 425, 190, mouse);
+    pointer(win, 'pointerup', 1, 420, 190, mouse);
+    input.update(dt);
+    expect(input.device).toBe('mouse');
+    expect(onDrag.mock.calls).toEqual([['aim', 25, -10, 'mouse'], ['aim', -5, 0, 'mouse']]);
+    expect(input.look).toEqual({ x: 0, y: 0 });
+    expect(input.pressed('aim')).toBe(true);
+    expect(input.released('aim')).toBe(true);
+    pointer(surface, 'pointerdown', 1, 400, 200, mouse);
+    pointer(win, 'pointermove', 1, 425, 190, mouse);
+    pointer(win, 'pointerup', 1, 425, 190, mouse);
+    input.update(dt);
+    expect(input.pressed('aim')).toBe(false);
+    expect(input.look).toEqual({ x: .25, y: -.1 });
+    expect(onDrag).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a mouse action through lock acquisition, diverts relative motion and cancels on lock loss', () => {
+    const { surface, win, doc, pointer } = browser();
+    const onDrag = vi.fn();
+    surface.requestPointerLock = vi.fn(async () => {});
+    const input = controls({
+      surface, mouse: { aim: [0] }, mouseHold: () => true, onDrag, mouseScale: .01,
+      onGesture(action) { if (action === 'pointer') input.lock(); },
+    });
+    pointer(surface, 'pointerdown', 1, 400, 200, mouse);
+    expect(surface.requestPointerLock).toHaveBeenCalledOnce();
+    expect(surface.hasPointerCapture(1)).toBe(false);
+    doc.pointerLockElement = surface;
+    doc.dispatchEvent(new Event('pointerlockchange'));
+    pointer(win, 'pointermove', 1, 400, 200, { ...mouse, movementX: 30, movementY: -10 });
+    win.dispatchEvent(Object.assign(new Event('mousemove'), { movementX: 30, movementY: -10 }));
+    input.update(dt);
+    expect(input.held('aim')).toBe(true);
+    expect(input.look).toEqual({ x: 0, y: 0 });
+    expect(onDrag).toHaveBeenCalledExactlyOnceWith('aim', 30, -10, 'mouse');
+    pointer(win, 'pointerup', 1, 400, 200, { ...mouse, movementX: 2, movementY: -3 });
+    input.update(dt);
+    expect(input.released('aim')).toBe(true);
+    expect(onDrag).toHaveBeenLastCalledWith('aim', 2, -3, 'mouse');
+    pointer(surface, 'pointerdown', 1, 400, 200, mouse);
+    win.dispatchEvent(Object.assign(new Event('mousemove'), { movementX: 6, movementY: -9 }));
+    input.update(dt);
+    expect(input.look).toEqual({ x: 0, y: 0 });
+    expect(onDrag).toHaveBeenLastCalledWith('aim', 6, -9, 'mouse');
+    doc.pointerLockElement = null;
+    doc.dispatchEvent(new Event('pointerlockchange'));
+    pointer(win, 'pointerup', 1, 400, 200, mouse);
+    input.update(dt);
+    expect(input.cancelled('aim')).toBe(true);
+    expect(input.released('aim')).toBe(false);
+    expect(input.held('aim')).toBe(false);
+    input.update(dt);
+    expect(input.cancelled('aim')).toBe(false);
+  });
+
   it('focuses an embed and requests lock inside the initiating gesture; locked actions fire on down', () => {
     const { surface, win, doc, pointer } = browser();
     surface.requestPointerLock = vi.fn(async () => {});
@@ -239,6 +387,7 @@ describe('desktop', () => {
     await Promise.resolve(); // The rejection settles after both pointer events.
     input.update(dt);
     expect(input.pressed('attack')).toBe(true);
+    expect(input.released('attack')).toBe(true);
     pointer(surface, 'pointerdown', 1, 250, 150, { ...mouse, button: 2 });
     input.update(dt);
     expect(input.held('dodge')).toBe(true);
@@ -265,6 +414,7 @@ describe('devices and lifecycle', () => {
     expect(input.pressed('pause')).toBe(false);
     device.buttons[0]!.pressed = false;
     input.update(dt);
+    expect(input.cancelled('pause')).toBe(false);
     device.buttons[0]!.pressed = true;
     input.update(dt);
     expect(input.pressed('pause')).toBe(true);
@@ -282,6 +432,8 @@ describe('devices and lifecycle', () => {
     navigator.getGamepads.mockReturnValue([]);
     input.update(dt);
     expect(input.held('pause')).toBe(false);
+    expect(input.cancelled('pause')).toBe(true);
+    expect(input.released('pause')).toBe(false);
     expect(input.move.y).toBe(0);
   });
 

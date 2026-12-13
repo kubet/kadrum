@@ -12,14 +12,26 @@ export interface ControlOptions {
   /** Stick travel in CSS pixels. Defaults to the pad's available travel or 60. */
   radius?: number | (() => number);
   buttons?: Record<string, HTMLElement>;
-  /** KeyboardEvent.code lists. Override left/right/forward/back to replace WASD + arrows. */
+  /** KeyboardEvent.code lists. Override left/right/forward/back to replace WASD + arrows.
+   * Bind lookLeft/lookRight/lookUp/lookDown for directional look. */
   keys?: Bindings<string>;
   mouse?: Bindings<number>;
+  /** Claim a bound mouse button on down for an action drag instead of looking or clicking. */
+  mouseHold?: (button: number) => boolean;
+  /** Raw CSS pixel deltas from an action button's first pointer or a held mouse binding. */
+  onDrag?: (action: string, dx: number, dy: number, pointerType: string) => void;
+  /** Keyboard and right-stick radians per second, before sensitivity. */
+  turnRate?: Point;
+  /** Mouse radians per pixel and touch radians per short side of the surface. */
+  mouseScale?: number;
+  touchSpan?: number;
   pad?: Bindings<number>;
   settings?: { sensitivity?: number; invertY?: boolean; bindings?: Bindings<string> };
   /** Synchronous activation hook for audio and lock(). Touch activates on release. */
   onGesture?: (action: string) => void;
 }
+
+const PRESS = 1, RELEASE = 2, CANCEL = 4;
 
 const directions = {
   left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
@@ -60,13 +72,15 @@ interface Contact {
   time: number;
   buttons: number;
   click: boolean;
+  dragButton: number | null;
+  relativeMoves?: boolean;
 }
 
 /** Sample once per frame before simulation. Move is right/forward, look is
  * right/down in radians this frame. Even down + up between frames produces a press. */
 export function controls({
   surface, stick, nub, drag = 'look', radius, buttons = {}, keys = {}, mouse = {}, pad = {},
-  settings = {}, onGesture,
+  settings = {}, onGesture, mouseHold, onDrag, turnRate = { x: 2.7, y: 1.74 }, mouseScale = .0025, touchSpan = 2.4,
 }: ControlOptions) {
   const doc = surface.ownerDocument;
   const win = doc.defaultView!;
@@ -82,22 +96,33 @@ export function controls({
   const downKeys = new Map<string, string[]>();
   const contacts = new Map<number, Contact>();
   const counts = new Map<string, number>();
-  let frame = new Set<string>(), pending = new Set<string>();
-  const move = { x: 0, y: 0 }, look = { x: 0, y: 0 };
+  let frame = new Map<string, number>(), pending = new Map<string, number>();
+  const move = { x: 0, y: 0 }, look = { x: 0, y: 0 }, turn = { x: 0, y: 0 };
+  const stickState = { x: 0, y: 0, dx: 0, dy: 0 };
   const thumb = { x: 0, y: 0 }, axis = { x: 0, y: 0 };
   let tap: Point | null = null, nextTap: Point | null = null;
-  let steering: Contact | undefined, orbit: Contact | undefined;
+  let steering: Contact | undefined, orbit: Contact | undefined, mouseContact: Contact | undefined;
   let dx = 0, dy = 0, travel = 60, touchScale = 0;
   let touch = win.matchMedia('(pointer: coarse)').matches;
+  let source: 'keyboard' | 'pad' | 'mouse' | 'touch' = touch ? 'touch' : 'mouse';
   let focused = true;
   let acquiring = false, cancelLock = false, deferredClick = false;
   const floating = drag === 'move';
   const locked = () => doc.pointerLockElement === surface;
   const held = (action: string) => counts.has(action);
 
-  function change(action: string, down: boolean) {
+  function queue(action: string, edge: number) {
+    pending.set(action, (pending.get(action) ?? 0) | edge);
+  }
+
+  function click(action: string) {
+    if (!held(action)) queue(action, PRESS | RELEASE);
+  }
+
+  function change(action: string, down: boolean, cancelled = false) {
     const n = (counts.get(action) ?? 0) + (down ? 1 : -1);
-    if (down && n === 1) pending.add(action);
+    if (down && n === 1) queue(action, PRESS);
+    if (!n) queue(action, cancelled ? CANCEL : RELEASE);
     if (n) counts.set(action, n);
     else counts.delete(action);
     if (Object.hasOwn(buttons, action)) buttons[action]!.classList.toggle('pressed', n > 0);
@@ -109,7 +134,7 @@ export function controls({
     for (const [code, actions] of downKeys) {
       if (actions.includes(action) && !codes.includes(code)) {
         downKeys.set(code, actions.filter(a => a !== action));
-        change(action, false);
+        change(action, false, true);
       }
     }
   }
@@ -120,6 +145,7 @@ export function controls({
     if ((e.code === 'Space' || e.code === 'Enter') && (e.target as HTMLElement)?.closest?.('button')) return;
     e.preventDefault();
     if (e.repeat || downKeys.has(e.code)) return;
+    source = 'keyboard';
     downKeys.set(e.code, actions);
     for (const action of actions) change(action, true);
     onGesture?.(actions[0]!);
@@ -140,7 +166,9 @@ export function controls({
       // Slide the base along with a long drag so reversing feels immediate.
       if (floating) { c.x = x - sx; c.y = y - sy; }
     }
-    analog(thumb, sx / travel, -sy / travel, .1);
+    stickState.x = c.x; stickState.y = c.y;
+    stickState.dx = sx / travel; stickState.dy = sy / travel;
+    analog(thumb, stickState.dx, -stickState.dy, .1);
     if (floating && stick) stick.style.transform = `translate(${c.x}px,${c.y}px)`;
     if (nub) nub.style.transform = `translate(${sx}px,${sy}px)`;
   }
@@ -161,33 +189,64 @@ export function controls({
     steer(c, e.clientX, e.clientY);
   }
 
-  function mouseState(c: Contact, buttons: number) {
+  function mouseState(c: Contact, buttons: number, cancelled = false) {
     const changed = c.buttons ^ buttons;
     for (const [code, actions] of mouseButtons) {
       const mask = masks[code]!;
-      if (changed & mask) for (const action of actions) change(action, !!(buttons & mask));
+      if (changed & mask) for (const action of actions) change(action, !!(buttons & mask), cancelled);
     }
     c.buttons = buttons;
+    if (c.dragButton !== null && !(buttons & masks[c.dragButton]!)) c.dragButton = null;
+  }
+
+  function dragBy(c: Contact, x: number, y: number, type: string) {
+    if (!onDrag || !(x || y)) return;
+    if (c.element === surface) {
+      for (const action of mouseButtons.get(c.dragButton!)!) onDrag(action, x, y, type);
+    } else onDrag(c.action, x, y, type);
+  }
+
+  function dragTo(c: Contact, e: PointerEvent) {
+    if (locked() && e.pointerType === 'mouse') {
+      // Some browsers suppress compatibility mousemove after a cancelled pointerdown.
+      if (e.type === 'pointermove' && (e.movementX || e.movementY)) c.relativeMoves = true;
+      dragBy(c, e.movementX, e.movementY, e.pointerType);
+    } else {
+      dragBy(c, e.clientX - c.x, e.clientY - c.y, e.pointerType);
+      c.x = e.clientX; c.y = e.clientY;
+    }
   }
 
   function pointerDown(e: PointerEvent, element: HTMLElement, action: string) {
     if (editing(e.target) || contacts.has(e.pointerId)) return;
     e.preventDefault();
     e.stopPropagation();
+    const button = element !== surface && element !== stick;
+    if (button && onDrag) {
+      for (const contact of contacts.values()) if (contact.element === element) return;
+    }
     // Cancelling the browser's default focus transfer must not strand keys in the host frame.
     if (!doc.hasFocus() || doc.activeElement !== surface) surface.focus({ preventScroll: true });
     touch = e.pointerType === 'touch';
-    const c: Contact = { element, action, x: e.clientX, y: e.clientY, moved: false, time: e.timeStamp, buttons: 0, click: false };
+    source = touch ? 'touch' : 'mouse';
+    const c: Contact = { element, action, x: e.clientX, y: e.clientY, moved: false,
+      time: e.timeStamp, buttons: 0, click: false, dragButton: null };
     contacts.set(e.pointerId, c);
-    if (!locked()) element.setPointerCapture(e.pointerId);
+    if (e.pointerType === 'mouse') mouseContact = c;
     change(action, true);
-    if (element === surface || element === stick) {
+    if (button) {
+      if (onDrag) c.dragButton = e.button;
+    } else if (!touch && element === surface && mouseButtons.has(e.button)
+      && (mouseHold?.(e.button) ?? (onDrag && (locked() || e.button !== 0)))) {
+      c.dragButton = e.button;
+      mouseState(c, masks[e.button]!);
+    } else {
       const box = surface.getBoundingClientRect();
       if (floating || element === stick || (touch && c.x < box.left + box.width / 2)) {
         if (!steering) beginStick(c, e);
       } else if (!locked() && !orbit) {
         orbit = c;
-        touchScale = 2.4 / Math.max(1, Math.min(box.width, box.height));
+        touchScale = touchSpan / Math.max(1, Math.min(box.width, box.height));
       }
       // Reserve an unlocked primary drag for looking; only a click should fire.
       if (!touch && element === surface) {
@@ -196,6 +255,8 @@ export function controls({
       }
     }
     if (!touch) onGesture?.(action);
+    // A lock request releases pointer capture; don't mistake that transition for cancellation.
+    if (!locked() && !acquiring && contacts.has(e.pointerId)) element.setPointerCapture(e.pointerId);
   }
 
   const hadTabIndex = surface.hasAttribute('tabindex');
@@ -213,36 +274,45 @@ export function controls({
     bind(button, action);
     button.addEventListener('click', e => {
       if (e.detail !== 0) return; // Keyboard or assistive activation, not a second pointer press.
-      pending.add(action);
+      source = 'keyboard';
+      click(action);
       onGesture?.(action);
     }, { signal });
   }
 
   win.addEventListener('mousemove', e => {
     if (!locked()) return;
-    dx += e.movementX * .0025;
-    dy += e.movementY * .0025;
+    source = 'mouse';
+    if (mouseContact && mouseContact.dragButton !== null) {
+      if (!mouseContact.relativeMoves) dragBy(mouseContact, e.movementX, e.movementY, 'mouse');
+    } else {
+      dx += e.movementX * mouseScale;
+      dy += e.movementY * mouseScale;
+    }
   }, { signal });
   win.addEventListener('pointermove', e => {
     const c = contacts.get(e.pointerId);
     if (!c) return;
+    source = e.pointerType === 'touch' ? 'touch' : 'mouse';
+    if (c.dragButton !== null) dragTo(c, e);
     // Chording a second mouse button sends pointermove, not another pointerdown.
     if (e.pointerType === 'mouse' && e.button >= 0 && c.element === surface && e.buttons) {
       c.click = false;
       mouseState(c, e.buttons);
     }
+    if (c.dragButton !== null) return;
     const x = e.clientX - c.x, y = e.clientY - c.y;
     if (Math.hypot(x, y) > (e.pointerType === 'touch' ? 8 : 4)) c.moved = true;
     if (c === steering) steer(c, e.clientX, e.clientY);
     if (c === orbit && c.moved && !locked()) {
-      const scale = e.pointerType === 'touch' ? touchScale : .0025;
+      const scale = e.pointerType === 'touch' ? touchScale : mouseScale;
       dx += x * scale;
       dy += y * scale;
       c.x = e.clientX; c.y = e.clientY;
     }
   }, { signal });
 
-  function release(id: number, c: Contact) {
+  function release(id: number, c: Contact, cancelled: boolean) {
     contacts.delete(id);
     if (c.element.hasPointerCapture(id)) c.element.releasePointerCapture(id);
     if (c === steering) {
@@ -252,58 +322,66 @@ export function controls({
       if (floating && stick) stick.hidden = true;
     }
     if (c === orbit) orbit = undefined;
-    change(c.action, false);
-    if (c.buttons) mouseState(c, 0);
+    if (c === mouseContact) mouseContact = undefined;
+    change(c.action, false, cancelled);
+    if (c.buttons) mouseState(c, 0, cancelled);
   }
 
   function end(e: PointerEvent) {
     const c = contacts.get(e.pointerId);
     if (!c) return;
     const up = e.type === 'pointerup', finger = e.pointerType === 'touch';
+    if (up && c.dragButton !== null) dragTo(c, e);
     if (up && c.element === surface && !c.moved && !locked() && !floating) {
       const distance = Math.hypot(e.clientX - c.x, e.clientY - c.y);
       if (finger && distance <= 8 && e.timeStamp - c.time <= 260) nextTap = { x: e.clientX, y: e.clientY };
       if (c.click && distance <= 4) {
         if (acquiring) deferredClick = true;
-        else for (const action of primary) pending.add(action);
+        else for (const action of primary) click(action);
       }
     }
-    release(e.pointerId, c);
+    release(e.pointerId, c, !up);
     if (up && finger) onGesture?.(c.action);
   }
   win.addEventListener('pointerup', end, { signal });
   win.addEventListener('pointercancel', end, { signal });
   win.addEventListener('lostpointercapture', end, { signal });
 
-  function reset() {
+  function clear(interrupted: boolean) {
     deferredClick = false;
-    for (const [id, c] of contacts) release(id, c);
+    frame.clear(); pending.clear();
+    for (const [id, c] of contacts) release(id, c, true);
     for (const b of gameButtons) {
       if (b.down) b.blocked = true;
       b.down = false;
     }
     for (const button of Object.values(buttons)) button.classList.remove('pressed');
-    downKeys.clear(); counts.clear(); frame.clear(); pending.clear();
+    if (interrupted) {
+      for (const action of counts.keys()) queue(action, CANCEL);
+    } else pending.clear();
+    downKeys.clear(); counts.clear();
     tap = nextTap = null;
-    move.x = move.y = look.x = look.y = dx = dy = 0;
+    move.x = move.y = turn.x = turn.y = look.x = look.y = dx = dy = 0;
   }
+  const reset = () => clear(false);
   win.addEventListener('blur', () => { focused = false; reset(); }, { signal });
   win.addEventListener('focus', () => { focused = true; }, { signal });
   win.addEventListener('pagehide', reset, { signal });
   doc.addEventListener('visibilitychange', reset, { signal });
   function denied() {
     acquiring = false;
-    if (deferredClick) for (const action of primary) pending.add(action);
+    if (deferredClick) for (const action of primary) click(action);
     deferredClick = false;
   }
   doc.addEventListener('pointerlockerror', denied, { signal });
   doc.addEventListener('pointerlockchange', () => {
     acquiring = deferredClick = false;
-    if (!locked()) reset();
+    if (!locked()) clear(true);
     else if (cancelLock) doc.exitPointerLock();
   }, { signal });
 
   let poll = typeof win.navigator.getGamepads === 'function';
+  let padIndex: number | null = null;
   function gamepad() {
     if (!poll || !focused || doc.hidden) return;
     try {
@@ -316,29 +394,38 @@ export function controls({
 
   function update(dt: number) {
     const device = gamepad();
+    const index = device ? device.index : null;
     for (const b of gameButtons) {
+      if (b.down && index !== padIndex) {
+        b.down = false;
+        change(b.action, false, true);
+      }
       let down = false;
       if (device) for (const i of b.codes) if (device.buttons[i]?.pressed) { down = true; break; }
       if (!down && focused && !doc.hidden) b.blocked = false;
       if (down !== b.down && !b.blocked) {
         b.down = down;
+        if (down) source = 'pad';
         change(b.action, down);
       }
     }
+    padIndex = index;
     let x = thumb.x + Number(held('right')) - Number(held('left'));
     let y = thumb.y + Number(held('forward')) - Number(held('back'));
+    turn.x = turn.y = 0;
     if (device) {
       const a = device.axes;
       analog(axis, a[0] ?? 0, -(a[1] ?? 0), .16);
       x += axis.x; y += axis.y;
-      analog(axis, a[2] ?? 0, a[3] ?? 0, .16);
-      dx += axis.x * dt * 2.7;
-      dy += axis.y * dt * 1.74;
+      analog(turn, a[2] ?? 0, a[3] ?? 0, .16);
+      if (axis.x || axis.y || turn.x || turn.y) source = 'pad';
     }
     analog(move, x, y, 0);
+    turn.x = Math.min(1, Math.max(-1, turn.x + Number(held('lookRight')) - Number(held('lookLeft'))));
+    turn.y = Math.min(1, Math.max(-1, turn.y + Number(held('lookDown')) - Number(held('lookUp'))));
     const sensitivity = settings.sensitivity ?? 1;
-    look.x = dx * sensitivity;
-    look.y = dy * sensitivity * (settings.invertY ? -1 : 1);
+    look.x = (dx + turn.x * dt * turnRate.x) * sensitivity;
+    look.y = (dy + turn.y * dt * turnRate.y) * sensitivity * (settings.invertY ? -1 : 1);
     dx = dy = 0;
     tap = nextTap; nextTap = null;
     const old = frame;
@@ -350,8 +437,13 @@ export function controls({
     if (locked()) doc.exitPointerLock();
   }
   return {
-    move, look, update, held, remap, reset, unlock,
-    pressed: (action: string) => frame.has(action),
+    move, look, turn, update, held, remap, reset, unlock,
+    pressed: (action: string) => !!((frame.get(action) ?? 0) & PRESS),
+    released: (action: string) => !!((frame.get(action) ?? 0) & RELEASE),
+    cancelled: (action: string) => !!((frame.get(action) ?? 0) & CANCEL),
+    get device() { return source; },
+    /** Client-space base and normalized screen displacement, before the dead zone. */
+    get stick() { return steering ? stickState : null; },
     /** A short, still surface touch in client pixels, or null. */
     get tap() { return tap; },
     get touch() { return touch; },
