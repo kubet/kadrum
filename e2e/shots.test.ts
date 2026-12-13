@@ -105,6 +105,41 @@ it('captures a touch viewport with a tap, without changing covers or the manifes
   }
 });
 
+it('drags one finger while a second presses and releases independently', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kadrum-fingers-'));
+  try {
+    await cp(fileURLToPath(new URL('../examples/canvas-game', import.meta.url)), dir, { recursive: true });
+    await writeFile(join(dir, 'index.html'), `<!doctype html><style>html { touch-action: none }</style><body><script type="module">
+      import { kadrum } from './kadrum.min.js';
+      const game = kadrum();
+      const held = new Map();
+      let touches = 0;
+      function paint() {
+        const [first = 0, second = 0] = held.values();
+        document.body.style.background = 'rgb(' + first + ',' + second + ',' + touches + ')';
+      }
+      onpointerdown = e => {
+        if (e.isTrusted && e.pointerType === 'touch') held.set(e.pointerId, e.clientX);
+        paint();
+      };
+      onpointermove = e => { if (held.has(e.pointerId)) { held.set(e.pointerId, e.clientX); paint(); } };
+      onpointerup = e => { held.delete(e.pointerId); paint(); };
+      ontouchstart = ontouchend = e => { touches = e.touches.length; paint(); };
+      game.ready();
+      game.gameplayStart();
+    </script>`);
+    const r = await shots(dir, {
+      output: join(dir, 'previews'), viewport: '240x120', touch: true, format: 'png',
+      at: [100, 200, 300, 400, 500, 600],
+      input: '0:touchstart:1:20:80,0.1:touchmove:1:60:80,0.2:touchstart:2:180:80,0.3:touchmove:1:90:80,0.4:touchend:2,0.5:touchmove:1:120:80,0.6:touchend:1',
+    });
+    const colors = await Promise.all(r.files.map(async file => Array.from(decodePng(await readFile(file)).rgba.slice(0, 3))));
+    expect(colors).toEqual([[60, 0, 1], [60, 180, 2], [90, 180, 2], [90, 0, 1], [120, 0, 1], [0, 0, 0]]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 it('kadrum shots --at: WebP by default, one frame per requested moment, older numbered files replaced', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kadrum-shots-'));
   await cp(fileURLToPath(new URL('../examples/canvas-game', import.meta.url)), dir, { recursive: true });
@@ -207,5 +242,16 @@ it('plays timed input chronologically but lists the requested cover first withou
 it('rejects invalid input times, event names and offscreen coordinates before opening a game', async () => {
   for (const input of ['1:up,0:down:1:2', '1:swipe', '0:click:1280:0', '0:press', ':up']) {
     await expect(shots('.', { input })).rejects.toThrow(/--input/);
+  }
+});
+
+it('rejects invalid touch sequences before opening a game', async () => {
+  await expect(shots('.', { input: '0:touchstart:1:20:80' })).rejects.toThrow(/--touch/);
+  for (const input of [
+    '0:touchstart::20:80', '0:touchstart:1.5:20:80', '0:touchstart:1:390:80', '0:touchmove:1:20:80',
+    '0:touchstart:1:20:80,1:touchstart:1:30:80', '0:touchstart:1:20:80,1:touchend:1,2:touchend:1',
+    '0:touchstart:1:20:80,1:touchend:1:20:80',
+  ]) {
+    await expect(shots('.', { output: 'previews', viewport: '390x844', touch: true, input })).rejects.toThrow(/--input/);
   }
 });

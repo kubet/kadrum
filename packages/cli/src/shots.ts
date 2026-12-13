@@ -1,6 +1,6 @@
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Page } from 'playwright-core';
+import type { CDPSession, Page } from 'playwright-core';
 import { MANIFEST_FILE, MAX_SCREENSHOTS } from './manifest.js';
 import { changedFraction, decodePng, type Pixels } from './png.js';
 import { readManifest } from './read-manifest.js';
@@ -23,7 +23,7 @@ export interface ShotsOptions {
   output?: string;
   /** Preview dimensions in CSS pixels, e.g. 844x390. */
   viewport?: string;
-  /** Emulate touch capability and use a tap to start. */
+  /** Enable touch detection, tap to start and allow scheduled touchstart, touchmove and touchend. */
   touch?: boolean;
   format?: 'webp' | 'png';
   timeoutMs?: number;
@@ -40,27 +40,50 @@ export interface ShotsResult {
 
 interface Control {
   ms: number;
-  apply(page: Page): Promise<void>;
+  apply(page: Page, cdp: CDPSession): Promise<void>;
 }
 
-function controls(input: string, viewport: typeof listingSize): Control[] {
+function controls(input: string, viewport: typeof listingSize, touch: boolean): Control[] {
+  const contacts = new Map<number, { id: number; x: number; y: number }>();
   const sequence: Control[] = [];
   for (const token of input.split(',')) {
     const [seconds, action, ...args] = token.split(':').map((s) => s.trim());
     const ms = Math.round(Number(seconds) * 1000);
     const invalid = () => new Error(`Invalid --input "${token}". Use increasing seconds, e.g. 0:down:640:360,0.5:move:800:360,1:up,2:press:Space.`);
     if (!seconds || !Number.isSafeInteger(ms) || ms < (sequence.at(-1)?.ms ?? 0)) throw invalid();
+    const position = (offset: number) => {
+      const x = Number(args[offset]), y = Number(args[offset + 1]);
+      if (args.length !== offset + 2 || !args[offset] || !args[offset + 1] || !(x >= 0 && x < viewport.width && y >= 0 && y < viewport.height)) {
+        throw new Error(`Invalid --input "${token}". Use ${action}:${offset ? 'id:' : ''}x:y in the ${viewport.width}x${viewport.height} viewport.`);
+      }
+      return { x, y };
+    };
     if (action === 'up' && !args.length) {
       sequence.push({ ms, apply: (page) => page.mouse.up() });
     } else if (action === 'click' || action === 'down' || action === 'move') {
-      const x = Number(args[0]), y = Number(args[1]);
-      if (args.length !== 2 || !args[0] || !args[1] || !(x >= 0 && x < viewport.width && y >= 0 && y < viewport.height)) {
-        throw new Error(`Invalid --input "${token}". Use ${action}:x:y in the ${viewport.width}x${viewport.height} viewport.`);
-      }
+      const { x, y } = position(0);
       sequence.push({ ms, async apply(page) {
         if (action === 'click') return page.mouse.click(x, y);
         await page.mouse.move(x, y);
         if (action === 'down') await page.mouse.down();
+      } });
+    } else if (action === 'touchstart' || action === 'touchmove' || action === 'touchend') {
+      if (!touch) throw new Error(`Invalid --input "${token}". Add --touch for touch gestures.`);
+      const id = Number(args[0]);
+      if (!/^\d+$/.test(args[0] ?? '') || id > 0x7fffffff || (action === 'touchend' && args.length !== 1)) {
+        throw new Error(`Invalid --input "${token}". Use ${action}:id${action === 'touchend' ? '' : ':x:y'} with a non-negative integer finger id.`);
+      }
+      const previous = contacts.get(id);
+      if (action === 'touchstart' ? previous : !previous) {
+        throw new Error(`Invalid --input "${token}". Finger ${id} is ${previous ? 'already down' : 'not down'}.`);
+      }
+      const point = action === 'touchend' ? previous! : { id, ...position(1) };
+      if (action === 'touchend') contacts.delete(id);
+      else contacts.set(id, point);
+      const type = action === 'touchstart' ? 'touchStart' : action === 'touchmove' ? 'touchMove' : 'touchEnd';
+      sequence.push({ ms, async apply(_, cdp) {
+        // Send only the changed finger. An empty touchEnd lifts every contact.
+        await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [point] });
       } });
     } else if (action === 'press' || action === 'keydown' || action === 'keyup') {
       const key = args[0];
@@ -137,7 +160,7 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
     }
     viewport = { width: Number(size[1]), height: Number(size[2]) };
   }
-  const input = options.input === undefined ? [] : controls(options.input, viewport);
+  const input = options.input === undefined ? [] : controls(options.input, viewport, touch);
   // Play forward once, but save each capture in its requested listing slot.
   const schedule = at?.map((ms, slot) => ({ ms, slot })).sort((a, b) => a.ms - b.ms);
   const source = await readManifest(dir);
@@ -181,7 +204,7 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
           await page.clock.runFor(delta);
           elapsed += delta;
         } else if (action && action.ms <= target) {
-          await action.apply(page);
+          await action.apply(page, cdp);
           control++;
         } else break;
         end = (await state(page)).end;
