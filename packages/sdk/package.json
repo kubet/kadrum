@@ -12,6 +12,14 @@
       "types": "./dist/mechanics.d.ts",
       "default": "./dist/mechanics.js"
     },
+    "./contacts": {
+      "types": "./dist/contacts.d.ts",
+      "default": "./dist/contacts.js"
+    },
+    "./touch": {
+      "types": "./dist/touch.d.ts",
+      "default": "./dist/touch.js"
+    },
     "./min": "./dist/kadrum.min.js"
   },
   "files": ["dist"],

@@ -8,6 +8,8 @@ const SDK_BUDGET = 10 * 1024; // gzip -9, see README "Budgets"
 const bundles = [
   { in: 'packages/sdk/src/index.ts', out: 'packages/sdk/dist/kadrum.min.js', budget: SDK_BUDGET },
   { in: 'packages/sdk/src/mechanics.ts', out: 'packages/sdk/dist/mechanics.min.js', budget: SDK_BUDGET },
+  { in: 'packages/sdk/src/contacts.ts', out: 'packages/sdk/dist/contacts.min.js', budget: SDK_BUDGET },
+  { in: 'packages/sdk/src/touch.ts', out: 'packages/sdk/dist/touch.min.js', budget: SDK_BUDGET },
   { in: 'packages/host/src/index.ts', out: 'packages/host/dist/kadrum-host.min.js' },
   // Keep the executable a single module; the library still ships as individual modules.
   { in: 'packages/cli/src/bin.ts', out: 'packages/cli/dist/bin.js', node: true, sourcemap: true },
