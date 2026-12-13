@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#142947">
+<title>{{name}}</title>
+<link rel="icon" href="icon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js'))</script>
+<style>
+  :root { --ink: #142947; --gold: #ffda79; --glass: #0c2243d9; }
+  body { margin: 0; overflow: hidden; overscroll-behavior: none; touch-action: none; user-select: none;
+    -webkit-user-select: none; -webkit-touch-callout: none; color: white; background: var(--ink);
+    font: 600 16px/1.35 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  canvas { display: block; width: 100vw; height: 100dvh; outline: none; }
+  [hidden] { display: none !important; }
+  #panel, #hud { position: fixed; pointer-events: none; }
+  #panel { inset: 0; display: grid; place-items: start center; padding: max(8dvh, env(safe-area-inset-top)) 12px 0;
+    background: linear-gradient(#1020456b, transparent 75%); text-align: center; }
+  article { padding: clamp(14px, 3vmin, 24px) 24px; border-radius: 22px; background: var(--glass);
+    box-shadow: inset 0 1px #fff3, 0 16px 48px #13203333; }
+  h1 { margin: 0; max-width: min(72vw, 600px); overflow-wrap: anywhere; font-size: clamp(30px, 6vmin, 54px); line-height: 1.05; letter-spacing: -.04em;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  p { margin: .55em 0; }
+  #cta { display: inline-block; margin: .3em 0 .65em; color: var(--ink); background: var(--gold); border-radius: 24px; padding: .6em 1.25em; }
+  small { display: block; color: #cfe7ff; font-weight: 500; }
+  #hud { inset: max(14px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)); }
+  #stats { display: flex; align-items: center; width: fit-content; gap: 12px; padding: 9px 16px; background: var(--glass); border-radius: 30px; }
+  #count { font-size: 19px; color: var(--gold); }
+  #needle { display: block; width: 18px; height: 21px; background: var(--gold); clip-path: polygon(50% 0, 100% 100%, 50% 75%, 0 100%); }
+  button { pointer-events: auto; padding: 0; border: 0; border-radius: 50%; background: var(--glass); color: white; cursor: pointer; font: inherit; }
+  button.pressed { background: #305880; }
+  #hud button { position: absolute; right: 0; }
+  #settings { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  #settings button { background: #ffffff19; font-size: 13px; padding: 10px; border-radius: 16px; }
+  #pause { top: 0; width: 46px; height: 46px; }
+  #boost { bottom: 4vmin; right: 4vmin; width: 78px; height: 78px; border: 3px solid var(--gold); }
+  #boost.wait { opacity: .7; border-color: #fff6; }
+  #stick { position: absolute; left: 3vmin; bottom: 3vmin; width: clamp(112px, 24vmin, 144px); aspect-ratio: 1; pointer-events: auto;
+    display: grid; place-items: center; border-radius: 50%; background: #10244150; outline: 2px solid #fff9; }
+  #knob { width: 38px; height: 38px; border-radius: 50%; background: #fff9; }
+  @media (max-height: 480px) { #panel { padding-top: max(12px, env(safe-area-inset-top)); } p { margin: 4px 0; } }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="panel">
+  <article>
+    <h1 id="title">{{name}}</h1>
+    <p id="goal">Gather all seven sunstones before dusk.</p>
+    <span id="cta">Tap or press Space to sail</span>
+    <small id="guide">Drag left to steer, right to look. Follow the gold arrow.<br>WASD + mouse or twin sticks · Space / A to boost · P to pause</small>
+    <div id="settings" hidden>
+      <button id="quality"></button><button id="volume"></button>
+      <button id="invert"></button><button id="sensitivity"></button>
+    </div>
+  </article>
+</div>
+<div id="hud" hidden>
+  <div id="stats"><i id="needle" title="Nearest sunstone"></i><span id="count"></span><span id="clock"></span></div>
+  <button id="pause" aria-label="Pause" tabindex="-1">II</button>
+  <button id="boost" tabindex="-1">Boost</button>
+  <div id="stick" hidden><div id="knob"></div></div>
+</div>
+<script type="module" src="game.js"></script>
+</body>
+</html>

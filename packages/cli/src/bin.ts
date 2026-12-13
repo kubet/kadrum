@@ -22,7 +22,8 @@ function help(command?: string): string {
     --url <url>            Run against a deployed build instead of serving the export
 ${timeout}`;
   const commands = [
-    'new <dir>                Create a playable offline game   --id <id> --name "My Game"',
+    `new <dir>                Create a playable offline game   --id <id> --name "My Game"
+    --template canvas|3d   Canvas (default) or a third-person sailing game`,
     'inspect [dir]            Find the engine, build command, export and guide section',
     'skill [--path]           Print the guide and recipes, or their installed folder',
     'init [dir]               Write kadrum.json into an existing project   --id --name --entry --force',
@@ -69,6 +70,7 @@ const args = () => parseArgs({
     timeout: { type: 'string' },
     id: { type: 'string' },
     name: { type: 'string' },
+    template: { type: 'string' },
     entry: { type: 'string' },
     force: { type: 'boolean' },
     port: { type: 'string' },
@@ -186,8 +188,10 @@ async function main(): Promise<number> {
       return ok ? 0 : 1;
     }
     case 'new': {
-      if (!positionals[1]) throw new Error('Usage: kadrum new <dir> [--id my-game] [--name "My Game"]');
-      const r = await create(dir, names);
+      if (!positionals[1]) throw new Error('Usage: kadrum new <dir> [--template canvas|3d] [--id my-game] [--name "My Game"]');
+      const template = o.template ?? 'canvas';
+      if (template !== 'canvas' && template !== '3d') throw new Error('--template must be canvas or 3d.');
+      const r = await create(dir, { ...names, template });
       if (o.json) return print(r), 0;
       print(`Created ${r.name} (${r.id}) in ${r.dir}. Edit game.js, then run:\n  kadrum pwa ${target}\n  ${verify}\n  kadrum serve ${target}`);
       return 0;

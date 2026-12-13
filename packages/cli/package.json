@@ -14,7 +14,8 @@
   },
   "files": [
     "dist",
-    "template"
+    "template",
+    "template-3d"
   ],
   "dependencies": {
     "@kadrum/host": "workspace:*"

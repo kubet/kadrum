@@ -53,11 +53,11 @@ it('catches root-absolute paths that only break under a sub-path', async () => {
   expect(r.embedded.hello).toBeNull();
 });
 
-it('kadrum new: a fresh game passes kadrum and pwa at runtime, from a clean folder', async () => {
+it.each(['canvas', '3d'] as const)('kadrum new: a fresh %s game passes kadrum and pwa at runtime, from a clean folder', async (template) => {
   const root = await mkdtemp(join(tmpdir(), 'kadrum-new-'));
   const dir = join(root, 'star-catch');
   const name = `Star's "Catch" & <Moon> $& \\ Sky`;
-  await create(dir, { name });
+  await create(dir, { name, template });
   expect(await readFile(join(dir, 'index.html'), 'utf8')).toContain(`Star's "Catch" &amp; &lt;Moon&gt; $&amp; \\ Sky`);
   const fixed = await check(dir, ['kadrum', 'pwa']);
   expect(fixed.manifest?.name).toBe(name);

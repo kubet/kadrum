@@ -23,6 +23,7 @@ it('shows only relevant options for command help, including both publishing form
   const shotsHelp = cli('shots', '--help');
   expect(shotsHelp.status).toBe(0);
   expect(shotsHelp.stdout).toContain('--input');
+  expect(shotsHelp.stdout).toContain('--perf');
   expect(shotsHelp.stdout).toContain('--timeout');
   expect(shotsHelp.stdout).not.toContain('--refresh-icons');
   const publishHelp = cli('publish', '-h').stdout;
@@ -85,6 +86,30 @@ it('generates a valid id even if truncation would leave trailing punctuation', a
   expect(gameNames(dir, { name }).id).toBe(manifest.id);
   expect(validateManifest(manifest).errors).toEqual([]);
   expect(validateManifest({ ...manifest, id: 'x' }).errors).toEqual([]);
+});
+
+it('creates an offline 3D game from the CLI without adding 3D dependencies to the default export', async () => {
+  const dir = await folder();
+  const game = cli('new', dir, '--template', '3d', '--id', 'test.sail', '--name', 'Star & Sea');
+  expect(game.status, game.stderr).toBe(0);
+  const result = await check(dir, ['kadrum', 'pwa']);
+  expect(result.diagnostics.filter((d) => d.severity !== 'info')).toEqual([]);
+  expect(result.manifest).toMatchObject({ id: 'test.sail', name: 'Star & Sea', input: expect.arrayContaining(['touch', 'gamepad']) });
+  expect(await readdir(dir)).toContain('three.LICENSE');
+  const canvas = await folder();
+  const standard = cli('new', canvas);
+  expect(standard.status, standard.stderr).toBe(0);
+  const files = await readdir(canvas);
+  expect(files).not.toContain('three.js');
+  expect(files).not.toContain('mechanics.min.js');
+});
+
+it('rejects unknown templates without creating a partial game', async () => {
+  const dir = await folder();
+  const result = cli('new', dir, '--template', 'unknown');
+  expect(result.status).toBe(2);
+  expect(result.stderr).toContain('--template');
+  expect(await readdir(dir)).toEqual([]);
 });
 
 it('rejects invalid metadata before creating a partial game or overwriting a manifest', async () => {
