@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 190">
+  <defs>
+    <linearGradient id="hull" x2=".14" y2="1"><stop stop-color="#fff5a2"/><stop offset=".14" stop-color="#ffc75d"/><stop offset=".47" stop-color="#fa772c"/><stop offset=".65" stop-color="#bb451e"/><stop offset=".83" stop-color="#5c2427"/><stop offset="1" stop-color="#16233f"/></linearGradient>
+    <linearGradient id="steel" x2="0" y2="1"><stop stop-color="#edffff"/><stop offset=".15" stop-color="#95dbf6"/><stop offset=".28" stop-color="#3f6384"/><stop offset=".55" stop-color="#122644"/><stop offset=".88" stop-color="#060e2c"/><stop offset="1" stop-color="#469cb0"/></linearGradient>
+    <radialGradient id="lens" cx=".72" cy=".34"><stop stop-color="#fffbe7"/><stop offset=".4" stop-color="#c6ffff"/><stop offset=".7" stop-color="#2599cc"/><stop offset="1" stop-color="#06112c"/></radialGradient>
+  </defs>
+  <g stroke="#03112c" stroke-width="6" fill="none"><path d="M125 131l-7 32h111l-7-32M99 164h140l18-11"/><path d="M138 60V32h39v21M102 57L78 15"/></g>
+  <path d="M136 131l-6 28h97l-7-28M99 160h140l18-11" stroke="url(#steel)" stroke-width="6" fill="none"/>
+  <path d="M107 74L49 21H25l23 64M75 116L49 154H29L45 100" fill="url(#hull)" stroke="#314258" stroke-width="2"/>
+  <path d="M30 66H129V123H30Q2 111 30 66" fill="url(#steel)"/>
+  <ellipse cx="29" cy="94" rx="16" ry="29" fill="#071229" stroke="url(#steel)" stroke-width="7"/>
+  <path d="M20 78L36 113M35 81L21 107" stroke="#316c92" stroke-width="5"/>
+  <path d="M42 87C53 48 109 34 197 41C257 48 294 61 297 99C293 141 255 149 194 149C106 149 41 130 42 87" fill="url(#hull)" stroke="url(#steel)" stroke-width="3"/>
+  <path d="M55 75Q86 26 235 50Q101 44 55 75" fill="#fffcbb"/>
+  <path d="M43 94Q135 128 253 106L254 133Q123 148 47 108Z" fill="url(#steel)"/>
+  <path d="M121 45C84 49 81 128 125 142M233 50C206 61 211 137 239 142" fill="none" stroke="url(#steel)" stroke-width="9"/>
+  <path d="M74 76l-6 18m14-20-6 22m14-24-6 26" stroke="#7a2c25" stroke-width="4"/>
+  <g fill="url(#lens)" stroke="url(#steel)" stroke-width="9"><ellipse cx="269" cy="96" rx="38" ry="46"/><circle cx="163" cy="87" r="20"/></g>
+  <path d="M256 71Q283 47 297 82Q281 67 256 71" fill="#ecffff"/>
+  <path d="M147 38V28H189V39" fill="url(#steel)"/><rect x="153" y="21" width="29" height="8" rx="4" fill="#8affea"/>
+  <path d="M104 110L43 147L49 153L145 124Z" fill="url(#hull)" stroke="#152240" stroke-width="2"/>
+  <circle cx="78" cy="14" r="6" fill="#ffa862"/><path d="M116 122l9 2m79-1h12" stroke="#77edfd" stroke-width="4"/>
+</svg>

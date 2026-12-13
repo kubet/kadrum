@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/kubet/kadrum/main/spec/manifest.schema.json",
+  "kadrum": 1,
+  "id": "kadrum.example.soundings",
+  "name": "Soundings",
+  "description": "Pilot a survey sub, train the lens on a manta and bring home three photographs from the reef.",
+  "categories": ["casual", "simulation"],
+  "version": "0.1.0",
+  "entry": "index.html",
+  "presentation": { "orientation": "any", "resizable": true },
+  "input": ["keyboard", "mouse", "touch", "gamepad"],
+  "source": { "url": "https://github.com/kubet/kadrum/tree/main/examples/touch-game", "license": "MIT" },
+  "remix": { "allowed": true }
+}

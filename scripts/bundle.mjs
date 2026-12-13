@@ -54,6 +54,11 @@ await copyFile('packages/sdk/dist/kadrum.min.js', 'examples/canvas-game/kadrum.m
 await copyFile('packages/sdk/dist/kadrum.min.js', 'packages/cli/dist/kadrum.min.js');
 await copyFile('packages/sdk/dist/mechanics.min.js', 'packages/cli/dist/mechanics.min.js');
 await copyFile('packages/sdk/dist/mechanics.min.js', 'examples/3d-game/mechanics.min.js');
+await copyFile('packages/sdk/dist/kadrum.min.js', 'examples/3d-game/kadrum.min.js');
+await copyFile('packages/sdk/dist/contacts.min.js', 'examples/3d-game/contacts.min.js');
+for (const name of ['kadrum', 'mechanics', 'touch']) {
+  await copyFile(`packages/sdk/dist/${name}.min.js`, `examples/touch-game/${name}.min.js`);
+}
 await rm('packages/cli/dist/skill', { recursive: true, force: true });
 await cp('skills/kadrum', 'packages/cli/dist/skill', { recursive: true });
 // The runtime checker embeds every build in both hosts.

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#29ae31">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js'))</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Soundings</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<body>
+  <main id="water" aria-label="Underwater photography. Move with WASD, aim with arrows or drag. Hold Space to focus, release to photograph. Escape cancels.">
+    <canvas id="reef"></canvas>
+    <img alt="Manta ray" id="manta" src="manta.svg" draggable="false">
+    <div id="light"></div>
+    <img alt="Survey sub" id="sub" src="sub.svg" draggable="false">
+    <svg id="sight" viewBox="-54 -54 108 108" fill="none" aria-hidden="true">
+      <path d="M-23-40H-40V-23 M23-40H40V-23 M23 40H40V23 M-23 40H-40V23 M0-5V5 M-5 0H5"/>
+      <circle r="31.83" stroke-width="1" opacity=".45"/>
+      <circle id="progress" r="31.83" stroke-width="4" stroke-dasharray="200" stroke-dashoffset="200" transform="rotate(-90)"/>
+    </svg>
+  </main>
+  <header>
+    <div><h1>Soundings</h1><p>Reef survey <span>/</span> 24 m</p></div>
+    <div id="log"><p>Frames</p><strong id="count">00</strong> / 03</div>
+    <button id="swap" aria-label="Switch steering and shutter sides" title="Switch sides">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 11h23l-5-5 M28 21H5l5 5"/></svg>
+    </button>
+  </header>
+  <div id="stick" aria-hidden="true"><i id="nub"></i></div>
+  <button id="shutter" aria-label="Shutter" title="Hold to focus, release to photograph"><i></i></button>
+  <button id="filter" aria-label="Lens filter" title="Tap to cycle filters or hold and slide">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="11" r="8"/><circle cx="11" cy="20" r="8"/><circle cx="21" cy="20" r="8"/></svg>
+  </button>
+  <div id="cancel" hidden><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 9l14 14m0-14L9 23"/></svg>Cancel</div>
+  <div id="wheel" hidden><span>Clear</span><span>Amber</span><span>Blue</span></div>
+  <footer><output id="message">Centre the ray · Hold shutter</output><div id="keys">WASD move &nbsp; / &nbsp; Arrows aim &nbsp; / &nbsp; Space shutter</div></footer>
+  <script type="module" src="game.js"></script>
+</body>
+</html>
