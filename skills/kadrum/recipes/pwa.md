@@ -28,7 +28,7 @@ If you supply your own PNGs, omit the flag. Plain `pwa` keeps existing PNGs and 
 
 - Keep dependencies local. `--run` reports external origins; the offline probe checks the reload and same-origin requests, not every level or player action.
 - Version saved data (`{ v: 1, ... }`) so an update can read an older save.
-- Updates: the generated worker activates when the new cache is ready. Do not force a reload in the middle of play.
+- Publish the whole export without rewriting its files. On the next online visit, the generated worker checks `sw.js` and downloads a changed build before starting it. If offline or an upload is incomplete, players keep the last complete build. Open games are not reloaded.
 
 ## Check
 

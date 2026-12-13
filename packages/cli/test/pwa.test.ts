@@ -56,6 +56,9 @@ describe('service worker precache', () => {
     expect(worker).toContain('"start.html"');
     expect(worker).not.toContain('cover.png');
     expect(worker).not.toContain('game.js');
+    await writeFile(join(root, 'tiles#1.png'), 'TILES');
+    expect((await checkPwa(dir, await listFiles(dir), entry)).map((d) => d.code)).toContain('pwa.sw-stale');
+    expect((await makePwa(dir)).written).toEqual(['play/sw.js']);
     await writeFile(join(dir, 'game.js'), 'let x = 2;');
     await writeFile(join(root, 'cover.png'), encodePng(16, 9, new Uint8Array(16 * 9 * 4)));
     const r = await check(dir, ['pwa']);

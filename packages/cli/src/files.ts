@@ -71,6 +71,11 @@ export class ExportReader {
   digest(files: ExportFile[], scope?: DigestScope): Promise<string> {
     return digestFiles(this.root, files, this.hashes, scope);
   }
+
+  /** Fetch integrity metadata for a file already included in the digest. */
+  integrity(path: string): string {
+    return `sha256-${Buffer.from(this.hashes.get(path)!, 'hex').toString('base64')}`;
+  }
 }
 
 async function contentHash(path: string, size: number): Promise<string> {
