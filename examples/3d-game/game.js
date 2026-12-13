@@ -1,5 +1,6 @@
 // Glide: a low-poly canyon flyer in raw WebGL2. Runs unchanged top-level, inside any Kadrum host, and installed as an app.
 import { kadrum } from './kadrum.min.js';
+import { adaptiveQuality, controls, pauseState, preferences, thirdPerson } from './mechanics.min.js';
 import { createAudio } from './audio.js';
 import { WINGTIP, createRenderer, orient } from './gl.js';
 import * as world from './world.js';
@@ -27,10 +28,9 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // ---- State ----
 
 let state = 'title'; // title | play | over
-// Reasons to stop the clock: the host asked, the player asked, the page is hidden, the GPU context is gone.
-const pause = { host: false, player: false, hidden: document.hidden, lost: false };
-const paused = () => pause.host || pause.player || pause.hidden || pause.lost;
-let wasPaused = false, resumedAt = -Infinity, hostMuted = false;
+const prefs = preferences(ID);
+const quality = adaptiveQuality();
+let scale = 1, resumedAt = -Infinity, hostMuted = false, wasPaused = false;
 let time = 0, overAt = 0, hintUntil = 0;
 let runStart = 0, playTime = 0, rings = 0, combo = 0, score = 0, newBest = false;
 let speed = 20, boost = 0;
@@ -39,7 +39,7 @@ const glider = { x: 0, y: 9, s: 0, vx: 0, vy: 0, bank: 0, pitch: 0, yaw: 0 };
 const gliderRot = new Float32Array(9);
 const cam = { x: 0, y: 0, s: 0, lx: 0, ly: 0, roll: 0, shake: 0, kick: 0, crash: 0, title: 1 };
 const view = { x: 0, y: 0, s: 0, fx: 0, fy: 0, fz: -1, roll: 0, fov: 1 };
-const input = { left: 0, right: 0, up: 0, down: 0, dx: 0, dy: 0, id: -1, ax: 0, ay: 0 };
+let input, chase;
 let stickR = 60;
 const chunks = Array.from({ length: world.CHUNKS }, world.makeChunk);
 
@@ -171,7 +171,7 @@ function stream() {
     const i = slot(n), c = chunks[i];
     if (c.k === n) continue;
     world.build(c, n);
-    if (!pause.lost) renderer.upload(i, c);
+    if (!pause.has('lost')) renderer.upload(i, c);
   }
 }
 
@@ -185,6 +185,7 @@ function place() {
   cam.y = glider.y + 4;
   cam.ly = glider.y;
   cam.s = glider.s - 12;
+  chase = thirdPerson({ height: 0, shoulder: 0, pitch: 0, follow: 9 });
   cam.shake = cam.kick = 0;
   trailing = false;
   pLife.fill(0);
@@ -223,7 +224,7 @@ function crash() {
   cam.shake = 1;
   crashBurst();
   audio.crash();
-  endDrag();
+  input.reset();
   k.gameplayStop();
   k.complete({ score, distance: Math.floor(glider.s - runStart), rings });
   newBest = score > save.best;
@@ -266,8 +267,8 @@ function step(h) {
   const play = state === 'play';
   let ix, iy;
   if (play) {
-    ix = clamp(input.right - input.left + input.dx, -1, 1);
-    iy = clamp(input.up - input.down + input.dy, -1, 1);
+    ix = input.move.x;
+    iy = input.move.y;
   } else {
     // Title screen: a calm autopilot weaving down an obstacle-free canyon.
     const ahead = glider.s + 30;
@@ -309,16 +310,22 @@ function step(h) {
   if (here !== before) passRings(here, prevS);
 }
 
+// Ride in the glider's moving reference frame: spring the lateral and vertical axes,
+// never the forward speed. Keep the bank, predictive aim and canyon clearance below.
+const subject = { x: 0, y: 0, z: 0, yaw: 0 }, framing = { arm: 0 };
 function follow(dt) {
   const portrait = canvas.height > canvas.width;
   cam.title += ((state === 'title' ? 1 : 0) - cam.title) * (1 - Math.exp(-dt * 2));
   cam.crash += ((state === 'over' ? 1 : 0) - cam.crash) * (1 - Math.exp(-dt * 2.5));
-  const back = (portrait ? 10 : 8.4) + (speed - START_SPEED) * 0.03 + cam.title * 4 + cam.crash * 2;
+  framing.arm = (portrait ? 10 : 8.4) + (speed - START_SPEED) * 0.03 + cam.title * 4 + cam.crash * 2;
   const up = (portrait ? 3.4 : 2.8) + cam.title * 1.5 + cam.crash * 7;
   const ex = 1 - Math.exp(-dt * 5), ey = 1 - Math.exp(-dt * 3.5);
-  cam.x += (glider.x - cam.x) * ex;
-  cam.y += (glider.y + up - cam.y) * ey;
-  cam.s = glider.s - back;
+  subject.x = glider.x;
+  subject.y = glider.y + up;
+  chase.step(dt, subject, undefined, framing);
+  cam.x = chase.x;
+  cam.y = chase.y;
+  cam.s = glider.s - chase.z;
   const mid = world.centerX(cam.s), lim = world.halfWidth(cam.s) + world.wallRoom(cam.y) - 1;
   cam.x = clamp(cam.x, mid - lim, mid + lim);
   const near = chunkAt(cam.s);
@@ -383,17 +390,18 @@ function text(id, value) {
 }
 
 function showPanel() {
-  const show = state === 'title' || (state === 'play' && paused()) || (state === 'over' && time - overAt >= 0.8);
+  const show = state === 'title' || (state === 'play' && pause.paused) || (state === 'over' && time - overAt >= 0.8);
   panel.hidden = !show;
   hudEl.hidden = state === 'title' || (state === 'over' && show);
   $('pause').hidden = state !== 'play';
+  $('quality').hidden = !show;
   if (!show) return;
   if (state === 'title') {
     text('kicker', null);
     text('headline', 'Glide');
     text('tagline', 'Fly the canyon. Thread the rings, miss the rock.');
     text('cta', 'Tap or press Space to fly');
-    text('controls', 'Steer: drag anywhere, or arrows / WASD');
+    text('controls', 'Steer: drag anywhere, arrows / WASD or left stick');
   } else if (state === 'over') {
     const distance = Math.floor(glider.s - runStart);
     text('kicker', 'Crashed');
@@ -405,8 +413,8 @@ function showPanel() {
     text('kicker', null);
     text('headline', 'Paused');
     text('tagline', null);
-    text('cta', pause.lost ? 'Restoring graphics' : pause.host ? null : 'Tap or press Space to resume');
-    text('controls', pause.lost || pause.host ? null : 'P pauses, M mutes');
+    text('cta', pause.has('lost') ? 'Restoring graphics' : pause.has('host') ? null : 'Tap or press Space to resume');
+    text('controls', pause.has('lost') || pause.has('host') ? null : 'P pauses, M mutes, Q changes quality');
   }
   text('best', state === 'over' && newBest ? 'New best!' : save.best > 0 ? `Best ${save.best}` : null);
 }
@@ -414,7 +422,7 @@ function showPanel() {
 function hud() {
   if (state !== 'title') showScore(score);
   if (rings !== shownRings) ringCount.textContent = shownRings = rings;
-  const hinting = state === 'play' && !paused() && time < hintUntil;
+  const hinting = state === 'play' && !pause.paused && time < hintUntil;
   if (hint.hidden === hinting) hint.hidden = !hinting;
   if (state === 'play' && hintUntil && !hinting && !save.tutorial) {
     save.tutorial = true;
@@ -423,14 +431,13 @@ function hud() {
   if (state === 'over' && panel.hidden && time - overAt >= 0.8) showPanel();
 }
 
-function syncPause() {
-  const p = paused();
-  if (p !== wasPaused) {
-    wasPaused = p;
-    audio.setPaused(p);
-    if (p) endDrag();
+function syncPause(paused) {
+  if (paused !== wasPaused) {
+    wasPaused = paused;
+    audio.setPaused(paused);
+    if (paused) input.reset();
     else resumedAt = time;
-    if (state === 'play') p ? k.gameplayStop() : k.gameplayStart();
+    if (state === 'play') paused ? k.gameplayStop() : k.gameplayStart();
   }
   showPanel();
 }
@@ -445,127 +452,47 @@ function applyMute() {
 
 // ---- Input ----
 
-const KEYS = new Map([
-  ['ArrowLeft', 'left'], ['KeyA', 'left'], ['ArrowRight', 'right'], ['KeyD', 'right'],
-  ['ArrowUp', 'up'], ['KeyW', 'up'], ['ArrowDown', 'down'], ['KeyS', 'down'],
-]);
-
-function press() {
-  if (pause.host || pause.lost) return;
-  if (pause.player) {
-    pause.player = false;
-    syncPause();
-  } else if (state === 'title' || (state === 'over' && time - overAt >= 0.8)) {
-    begin();
+function readInput(dt) {
+  input.update(dt);
+  if (input.pressed('sound')) {
+    save.muted = !save.muted;
+    persist();
+    applyMute();
   }
-}
-
-function togglePause() {
-  if (state !== 'play') return;
-  pause.player = !pause.player;
-  syncPause();
-}
-
-function toggleMute() {
-  save.muted = !save.muted;
-  persist();
-  applyMute();
-}
-
-// Relative steering: the drag offset from where the finger went down, as a floating stick that follows the finger.
-function moveStick(dx, dy) {
-  stick.style.transform = `translate(${input.ax}px, ${input.ay}px)`;
-  knob.style.transform = `translate(${dx}px, ${dy}px)`;
-}
-
-function endDrag(e) {
-  if (e && e.pointerId !== input.id) return;
-  input.id = -1;
-  input.dx = input.dy = 0;
-  stick.hidden = true;
+  if (input.pressed('quality')) {
+    const next = { auto: 'low', low: 'high', high: 'auto' }[prefs.settings.quality];
+    prefs.set({ quality: next });
+    $('quality').textContent = next;
+  }
+  if (pause.has('host') || pause.has('lost')) return;
+  if (state === 'play' && input.pressed('pause')) {
+    pause.set('player', !pause.has('player'));
+  } else if (input.pressed('fly') || input.pressed('pointer')) {
+    if (pause.has('player')) pause.set('player', false);
+    else if (state === 'title' || (state === 'over' && time - overAt >= 0.8)) begin();
+  }
 }
 
 function listen() {
-  addEventListener('keydown', (e) => {
-    audio.unlock();
-    const dir = KEYS.get(e.code);
-    if (dir) {
-      input[dir] = 1;
-      e.preventDefault();
-    } else if (!e.repeat) {
-      if (e.code === 'Space' || e.code === 'Enter') {
-        e.preventDefault();
-        press();
-      } else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
-      else if (e.code === 'KeyM') toggleMute();
-    }
+  input = controls({
+    surface: canvas, drag: 'move', stick, nub: knob, radius: () => stickR,
+    keys: { fly: ['Space', 'Enter'], pause: ['KeyP', 'Escape'], sound: ['KeyM'], quality: ['KeyQ'] },
+    buttons: { pause: $('pause'), sound: $('sound'), quality: $('quality') },
+    pad: { fly: [0], pause: [9], sound: [3] },
+    settings: prefs.settings, onGesture: audio.unlock,
   });
-  addEventListener('keyup', (e) => {
-    const dir = KEYS.get(e.code);
-    if (dir) input[dir] = 0;
-  });
-  addEventListener('blur', () => {
-    input.left = input.right = input.up = input.down = 0;
-    endDrag();
-  });
-  addEventListener('pointerdown', (e) => {
-    audio.unlock();
-    if (state !== 'play' || paused()) press();
-    if (state !== 'play' || paused() || input.id !== -1) return;
-    input.id = e.pointerId;
-    input.ax = e.clientX;
-    input.ay = e.clientY;
-    moveStick(0, 0);
-    stick.hidden = false;
-  });
-  addEventListener('pointermove', (e) => {
-    if (e.pointerId !== input.id) return;
-    let dx = e.clientX - input.ax, dy = e.clientY - input.ay;
-    const d = Math.hypot(dx, dy);
-    if (d > stickR) {
-      input.ax += dx * (1 - stickR / d);
-      input.ay += dy * (1 - stickR / d);
-      dx *= stickR / d;
-      dy *= stickR / d;
-    }
-    input.dx = dx / stickR;
-    input.dy = -dy / stickR;
-    moveStick(dx, dy);
-  });
-  addEventListener('pointerup', endDrag);
-  addEventListener('pointercancel', endDrag);
-  for (const [id, action] of [['pause', togglePause], ['sound', toggleMute]]) {
-    $(id).addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      audio.unlock();
-      action();
-    });
-  }
+  $('quality').textContent = prefs.settings.quality;
   addEventListener('resize', resize);
-  document.addEventListener('visibilitychange', () => {
-    pause.hidden = document.hidden;
-    syncPause();
-  });
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     canvas.style.visibility = 'hidden';
-    pause.lost = true;
-    syncPause();
+    pause.set('lost', true);
   });
   canvas.addEventListener('webglcontextrestored', () => {
     renderer.init();
     chunks.forEach((c, i) => renderer.upload(i, c));
     canvas.style.visibility = '';
-    pause.lost = false;
-    syncPause();
-  });
-  k.on('pause', () => {
-    pause.host = true;
-    syncPause();
-  });
-  k.on('resume', () => {
-    pause.host = false;
-    syncPause();
+    pause.set('lost', false);
   });
   k.on('mute', () => {
     hostMuted = true;
@@ -590,7 +517,7 @@ function listen() {
 
 function resize() {
   const dpr = Math.min(devicePixelRatio || 1, 2); // cap: 3x phones pay 2.25x the fill cost for little gain
-  const w = canvas.clientWidth * dpr, h = canvas.clientHeight * dpr, fit = Math.min(1, Math.sqrt(MAX_PIXELS / (w * h)));
+  const w = canvas.clientWidth * dpr, h = canvas.clientHeight * dpr, fit = scale * Math.min(1, Math.sqrt(MAX_PIXELS / (w * h)));
   const cw = Math.max(1, Math.round(w * fit)), ch = Math.max(1, Math.round(h * fit));
   if (canvas.width !== cw || canvas.height !== ch) {
     canvas.width = cw;
@@ -604,10 +531,19 @@ const scene = { cam: view, chunks, glider, gliderRot, gliderVisible: true, parti
 
 let last = performance.now();
 function frame(t) {
-  const dt = Math.min(0.05, Math.max(0, (t - last) / 1000)); // clamp: a background tab must not jump the simulation
+  const ms = Math.max(0, t - last);
+  const dt = Math.min(0.05, ms / 1000); // a background tab must not jump the simulation
   last = t;
-  if (!paused()) simulate(dt);
-  if (!pause.lost) {
+  readInput(dt);
+  if (!pause.paused) {
+    const next = quality.update(ms, prefs.settings.quality);
+    if (scale !== next) {
+      scale = next;
+      resize();
+    }
+    simulate(dt);
+  }
+  if (!pause.has('lost')) {
     stream();
     scene.gliderVisible = state !== 'over';
     scene.particleCount = packParticles();
@@ -619,6 +555,7 @@ function frame(t) {
 }
 
 const audio = createAudio();
+const pause = pauseState(k, syncPause);
 
 function unsupported(reason) {
   for (const id of ['panel', 'buttons', 'hud']) $(id).hidden = true;

@@ -14,7 +14,7 @@
   /* Game surface: no scrolling, zooming, pull-to-refresh, text selection or long-press menus. */
   body { touch-action: none; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
     font: 600 16px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #fff; }
-  canvas { display: block; width: 100vw; height: 100dvh; }
+  canvas { display: block; width: 100vw; height: 100dvh; outline: none; }
   [hidden] { display: none !important; }
   .ui { position: fixed; pointer-events: none; text-shadow: 0 1px 3px rgb(40 20 10 / .6); }
   #hud { top: max(12px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left)); }
@@ -25,6 +25,7 @@
   button { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: rgb(30 18 14 / .38); color: #fff; display: grid; place-items: center; cursor: pointer; }
   button:active { background: rgb(30 18 14 / .6); }
   button svg { width: 22px; height: 22px; }
+  #quality { font: 600 13px system-ui; text-transform: capitalize; }
   #panel { inset: 0; display: grid; justify-items: center; align-items: start; padding: max(13vh, calc(env(safe-area-inset-top) + 64px)) 24px 24px; }
   #card { max-width: min(86vw, 440px); padding: 20px 28px 22px; border-radius: 20px; background: rgb(36 20 16 / .42); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); text-align: center; }
   h1 { margin: 0; font-size: clamp(46px, 12vmin, 84px); font-weight: 800; letter-spacing: .03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
@@ -47,6 +48,7 @@
   <div id="rings"><i></i><span id="ring-count">0</span></div>
 </div>
 <div id="buttons" class="ui">
+  <button id="quality" aria-label="Cycle graphics quality" tabindex="-1"></button>
   <button id="pause" aria-label="Pause" tabindex="-1" hidden><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></svg></button>
   <button id="sound" aria-label="Mute" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.5h3.5l5-4v13l-5-4H3.5z" fill="currentColor"/><path id="sound-on" d="M15.5 9a4.5 4.5 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path id="sound-off" d="M16 9.5l5 5M21 9.5l-5 5" hidden/></svg></button>
 </div>
@@ -56,7 +58,7 @@
     <h1 id="headline">Glide</h1>
     <p id="tagline">Fly the canyon. Thread the rings, miss the rock.</p>
     <p id="cta">Tap or press Space to fly</p>
-    <p id="controls" class="small">Steer: drag anywhere, or arrows / WASD</p>
+    <p id="controls" class="small">Steer: drag anywhere, arrows / WASD or left stick</p>
     <p id="best" class="small" hidden></p>
   </div>
 </div>

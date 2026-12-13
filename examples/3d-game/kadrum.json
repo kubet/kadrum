@@ -8,7 +8,7 @@
   "version": "0.1.0",
   "entry": "index.html",
   "presentation": { "orientation": "any", "aspectRatio": "16:9", "resizable": true },
-  "input": ["keyboard", "mouse", "touch"],
+  "input": ["keyboard", "mouse", "touch", "gamepad"],
   "capabilities": { "optional": ["storage"] },
   "source": { "url": "https://github.com/kubet/kadrum/tree/main/examples/3d-game", "license": "MIT" },
   "remix": { "allowed": true }
