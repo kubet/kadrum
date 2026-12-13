@@ -41,9 +41,19 @@ strong{color:var(--sand);font-weight:600}
 /* The wall and the older paintings share coordinates. */
 .wall,body::before{position:absolute;inset:0 0 auto;z-index:-1;pointer-events:none}
 body::before{content:'';height:100%;background:url(/assets/grain.webp);opacity:.054}
-.wall{height:clamp(736px,58vw,950px);max-width:1800px;margin:auto;background:radial-gradient(ellipse 42% 26% at 50% 70%,#1d100eeb,#1d100eb0 40%,transparent),url(/assets/wall.webp) center/100% 100%}
-.wall::before,.torch{content:'';position:absolute;inset:0;background:url(/assets/traces.webp) center/100% 100%;mix-blend-mode:screen;opacity:.34}
-.torch{opacity:.9;mask-image:radial-gradient(circle 230px at var(--x,50%) var(--y,50%),black,transparent);background-color:#fc801214}
+.wall{
+  height:clamp(736px,58vw,950px);max-width:1800px;margin:auto;overflow:clip;container-type:size;
+  background:radial-gradient(ellipse 42% 26% at 50% 70%,#1d100eeb,#1d100eb0 40%,transparent),url(/assets/wall.webp) center/100% 100%
+}
+.wall::before,.torch::before{content:'';position:absolute;inset:0;background:url(/assets/traces.webp) center/100% 100%}
+.wall::before{mix-blend-mode:screen;opacity:.34}
+/* Move a small pool of light, counter-moving the drawing to keep it on the rock. */
+.torch{
+  --x:0px;--y:0px;position:absolute;left:-230px;top:-230px;width:460px;height:460px;overflow:hidden;
+  transform:translate(var(--x),var(--y));mix-blend-mode:screen;mask-image:radial-gradient(closest-side,black,transparent)
+}
+.torch::before{width:100cqw;height:100cqh;transform:translate(calc(230px - var(--x)),calc(230px - var(--y)))}
+.torch::after{content:'';position:absolute;inset:0;background:#ff720421}
 body:not(:has(.feature-media)) .wall{opacity:.54}
 header,main{width:min(calc(100% - var(--gap) * 2),1350px);margin:auto}
 header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;min-height:94px;gap:14px;padding-top:env(safe-area-inset-top)}
@@ -285,7 +295,8 @@ body:has(.player[open]) .feature-media .cover::after{display:none}
   nav{justify-content:space-between;gap:6px}nav a{font-size:12px;gap:3px;flex-direction:column;justify-content:center;min-height:57px}nav svg{width:24px;height:24px}
   .brand{gap:7px}.search{height:40px;gap:6px}
   .wall{height:702px;background-size:177% 98%,auto 80%;background-position:center top;background-repeat:no-repeat;mask-image:linear-gradient(#0003,#0005 14%,#000 29% 42%,#0007 65%,transparent 86%)}
-  .wall::before,.torch{background-size:100% 55%;background-position:center 73%;opacity:.18;background-repeat:no-repeat}
+  .wall::before,.torch::before{background-size:100% 55%;background-position:center 73%;background-repeat:no-repeat}
+  .wall::before{opacity:.18}
   .feature-media{aspect-ratio:1.54;margin-top:-8px}
   .feature-body,.game-head{margin-top:-14vw}
   .feature h2,.game-head h1{margin-top:6px}.label,.tags{font-size:11px}

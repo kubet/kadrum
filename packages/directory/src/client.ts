@@ -23,7 +23,7 @@ for (const image of document.querySelectorAll<HTMLImageElement>('[data-game-icon
 const wall = document.querySelector<HTMLElement>('.wall')!;
 const torch = wall.querySelector<HTMLElement>('.torch')!;
 const motion = matchMedia('(prefers-reduced-motion: no-preference)');
-const crossing = document.querySelector<HTMLElement>('.procession');
+const touch = matchMedia('(pointer: coarse)');
 let pending = 0;
 let pointerX = innerWidth / 2;
 let pointerY = innerHeight / 2;
@@ -31,11 +31,13 @@ function light() {
   pending = 0;
   const box = wall.getBoundingClientRect();
   if (box.bottom <= 0) return;
-  torch.style.setProperty('--x', `${pointerX - box.left}px`);
-  torch.style.setProperty('--y', `${pointerY - box.top}px`);
+  const x = touch.matches ? box.width * Math.min(1, scrollY / 240) : pointerX - box.left;
+  const y = touch.matches ? innerHeight * .42 - box.top : pointerY - box.top;
+  torch.style.setProperty('--x', `${x}px`);
+  torch.style.setProperty('--y', `${y}px`);
 }
 function requestLight() {
-  if (motion.matches && !pending) pending = requestAnimationFrame(light);
+  if (!pending && motion.matches && !document.querySelector('dialog[open]')) pending = requestAnimationFrame(light);
 }
 addEventListener('pointermove', (event) => {
   pointerX = event.clientX;
@@ -43,6 +45,7 @@ addEventListener('pointermove', (event) => {
   requestLight();
 }, { passive: true });
 addEventListener('scroll', requestLight, { passive: true });
+const crossing = document.querySelector<HTMLElement>('.procession');
 if (crossing) {
   const wake = () => {
     if (!motion.matches) return;
@@ -50,8 +53,12 @@ if (crossing) {
       if (animation.playState === 'finished') animation.play();
     }
   };
-  document.querySelector('.feature-media')!.addEventListener('pointerenter', wake);
-  document.querySelector('.feature .primary')!.addEventListener('focus', wake);
+  const feature = crossing.closest('.feature')!;
+  feature.querySelector('.feature-media')!.addEventListener('pointerenter', wake);
+  feature.addEventListener('focusin', wake);
+  new IntersectionObserver(([entry]) => {
+    if (entry?.isIntersecting) wake();
+  }, { threshold: .6 }).observe(crossing);
 }
 
 // One visit per tab session, so a listing impression and the launch on the detail page join up.
