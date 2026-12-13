@@ -37,6 +37,7 @@ ${runtime}`,
     --viewport 844x390     Preview width x height in pixels (requires --output)
     --touch                Tap to start; add seconds:touchstart:id:x:y, touchmove:id:x:y or touchend:id
                            e.g. --input 0:touchstart:1:60:300,0.2:touchstart:2:700:300,0.3:touchend:2,1:touchend:1
+    --perf                 Replay through the last shot in real time; report frame ms and WebGL draws
     --format webp|png      Default: webp
 ${timeout}`,
     `pwa [dir]                Add missing icons, manifest and head tags; refresh sw.js after edits
@@ -82,6 +83,7 @@ const args = () => parseArgs({
     output: { type: 'string' },
     viewport: { type: 'string' },
     touch: { type: 'boolean' },
+    perf: { type: 'boolean' },
     'refresh-icons': { type: 'boolean' },
     count: { type: 'string' },
     format: { type: 'string' },
@@ -220,11 +222,20 @@ async function main(): Promise<number> {
         ...(o.output !== undefined && { output: o.output }),
         ...(o.viewport !== undefined && { viewport: o.viewport }),
         ...(o.touch && { touch: true }),
+        ...(o.perf && { perf: true }),
         ...(o.count !== undefined && { count: Number(o.count) }),
         ...(o.format && { format: o.format }),
       });
       if (o.json) return print(r), 0;
       print(`wrote   ${r.files.join(', ')}${r.skipped ? `  (${r.skipped} near-identical frame${r.skipped === 1 ? '' : 's'} skipped)` : ''}`);
+      if (r.perf) {
+        const { viewport, touch, durationMs, intervals, over33ms, frameMs, drawCalls } = r.perf;
+        print(`replay  ${viewport}${touch ? ' touch' : ''}, ${durationMs / 1000}s real time`);
+        if (frameMs && drawCalls) {
+          print(`frames  ${intervals} intervals, ${over33ms} over 33.33 ms; p50/p95/max ${frameMs.p50}/${frameMs.p95}/${frameMs.max} ms`);
+          print(`WebGL   p50/p95/max ${drawCalls.p50}/${drawCalls.p95}/${drawCalls.max} draw calls per interval`);
+        } else print('note    No complete animation intervals. Try a later --at time.');
+      }
       if (!o.output) print('updated kadrum.json "screenshots"');
       if (o['save-to']) print(`saved   frames and listing in ${o['save-to']} for future builds`);
       if (!r.gameplayStart) print('note    generic input did not reach gameplay-start: look at the screenshots before publishing.');

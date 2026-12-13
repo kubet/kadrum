@@ -25,8 +25,16 @@ export interface ShotsOptions {
   viewport?: string;
   /** Enable touch detection, tap to start and allow scheduled touchstart, touchmove and touchend. */
   touch?: boolean;
+  /** Replay the same route in real time to measure frame pacing and WebGL draw calls. */
+  perf?: boolean;
   format?: 'webp' | 'png';
   timeoutMs?: number;
+}
+
+interface Distribution {
+  p50: number;
+  p95: number;
+  max: number;
 }
 
 export interface ShotsResult {
@@ -36,6 +44,16 @@ export interface ShotsResult {
   stopped?: string;
   /** False also for games without the SDK. */
   gameplayStart: boolean;
+  /** Complete browser animation intervals during a separate, unstepped run. */
+  perf?: {
+    viewport: string;
+    touch: boolean;
+    durationMs: number;
+    intervals: number;
+    over33ms: number;
+    frameMs: Distribution | null;
+    drawCalls: Distribution | null;
+  };
 }
 
 interface Control {
@@ -96,9 +114,11 @@ function controls(input: string, viewport: typeof listingSize, touch: boolean): 
 }
 
 /** Drive startup animations and timers too, without letting slow rendering advance the clock. */
-async function begin(page: Page, gameUrl: string, host: string, timeout: number, protocol: boolean, touch: boolean) {
-  await page.clock.install();
-  await page.clock.pauseAt(Date.now() + 1000);
+async function begin(page: Page, gameUrl: string, host: string, timeout: number, protocol: boolean, touch: boolean, realtime = false) {
+  if (!realtime) {
+    await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 1000);
+  }
   // The host module must have created the timeline before we poll it. Its game
   // iframe may still need timers to finish loading, so start ticking before load.
   await page.goto(host, { waitUntil: 'domcontentloaded', timeout });
@@ -118,6 +138,7 @@ async function begin(page: Page, gameUrl: string, host: string, timeout: number,
     if (!await startPlay(page, gameUrl, touch)) throw new Error('No gameplay-start. Start on a click or key and signal gameplayStart() before taking screenshots.');
     return true;
   }
+  if (realtime) return launch();
   async function tick() {
     while (loading) {
       await page.waitForTimeout(16);
@@ -138,6 +159,93 @@ function state(page: Page) {
       (i > start && (stage === 'gameplay-stop' || stage === 'complete')));
     return { elapsed: startedAt === undefined ? 0 : performance.now() - startedAt, end: end?.stage };
   });
+}
+
+// Install before the game can cache bound methods. One sample per browser frame,
+// not per game callback, canvas, pass or instance. Ignore the enclosing host.
+const meter = `(() => {
+  if (window === top || window.parent !== top) return;
+  let draws = 0;
+  function count(target, names) {
+    for (const name of names) {
+      const method = target[name];
+      if (!method) continue;
+      target[name] = function () {
+        draws++;
+        return Reflect.apply(method, this, arguments);
+      };
+    }
+  }
+  const gl = globalThis.WebGLRenderingContext?.prototype;
+  const gl2 = globalThis.WebGL2RenderingContext?.prototype;
+  if (gl) {
+    count(gl, ['drawArrays', 'drawElements']);
+    const seen = new WeakSet();
+    const get = gl.getExtension;
+    gl.getExtension = function (name) {
+      const ext = Reflect.apply(get, this, arguments);
+      if (ext && ext.drawArraysInstancedANGLE && !seen.has(ext)) {
+        seen.add(ext);
+        count(ext, ['drawArraysInstancedANGLE', 'drawElementsInstancedANGLE']);
+      }
+      return ext;
+    };
+  }
+  if (gl2) count(gl2, ['drawArrays', 'drawElements', 'drawRangeElements', 'drawArraysInstanced', 'drawElementsInstanced']);
+  const samples = globalThis.__kadrumFrames = [];
+  function sample(t) {
+    samples.push(performance.timeOrigin + t, draws);
+    draws = 0;
+    requestAnimationFrame(sample);
+  }
+  requestAnimationFrame(sample);
+})();`;
+
+function distribution(values: number[]): Distribution | null {
+  if (!values.length) return null;
+  values.sort((a, b) => a - b);
+  const rank = (p: number) => Number(values[Math.ceil(values.length * p) - 1]!.toFixed(2));
+  return { p50: rank(0.5), p95: rank(0.95), max: rank(1) };
+}
+
+async function measure(page: Page, input: Control[], durationMs: number, touch: boolean): Promise<NonNullable<ShotsResult['perf']>> {
+  const cdp = await page.context().newCDPSession(page);
+  // The host and the game iframe have different performance.timeOrigins.
+  const { from, elapsed } = await page.evaluate(() => {
+    const now = performance.now();
+    const start = (globalThis as typeof globalThis & { __kadrum: { startedAt?: number } }).__kadrum.startedAt ?? now;
+    return { from: performance.timeOrigin + start, elapsed: now - start };
+  });
+  const origin = performance.now() - elapsed;
+  async function until(ms: number) {
+    // Absolute deadlines: dispatch latency must not accumulate between actions.
+    const remaining = origin + ms - performance.now();
+    if (remaining > 0) await page.waitForTimeout(Math.ceil(remaining));
+  }
+  for (const action of input) {
+    if (action.ms > durationMs) break;
+    await until(action.ms);
+    await action.apply(page, cdp);
+  }
+  await until(durationMs);
+  const { end } = await state(page);
+  if (end) throw new Error(`Game reported ${end} in the real-time --perf replay. Try earlier --at times or adjust --input.`);
+  const samples = await page.mainFrame().childFrames()[0]!.evaluate<number[]>('globalThis.__kadrumFrames');
+  const times: number[] = [], draws: number[] = [];
+  let over33ms = 0;
+  for (let i = 2; i < samples.length; i += 2) {
+    const previous = samples[i - 2]!, t = samples[i]!;
+    if (previous < from || t > from + durationMs) continue;
+    const dt = t - previous;
+    if (dt > 1000 / 30) over33ms++;
+    times.push(dt);
+    draws.push(samples[i + 1]!);
+  }
+  const { width, height } = page.viewportSize()!;
+  return {
+    viewport: `${width}x${height}`, touch, durationMs, intervals: times.length, over33ms,
+    frameMs: distribution(times), drawCalls: distribution(draws),
+  };
 }
 
 export async function shots(dir: string, options: ShotsOptions = {}): Promise<ShotsResult> {
@@ -180,6 +288,7 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
   const frames: Buffer[] = [];
   let skipped = 0;
   let stopped: string | undefined;
+  let perf: ShotsResult['perf'];
   const gameplayStart = await withGame({ dir, entry }, async (browser, gameUrl, host) => {
     const page = await browser.newPage({ viewport, hasTouch: touch });
     const started = await begin(page, gameUrl, host, timeoutMs, !!source.manifest.kadrum, touch);
@@ -191,6 +300,7 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
     const step = spanMs / count;
     let next = step;
     let captured = 0;
+    let lastCapture = 0;
     while (schedule ? captured < schedule.length : captured < count && next <= spanMs * 2) {
       const shot = schedule?.[captured];
       const target = Math.round(shot?.ms ?? next);
@@ -231,17 +341,27 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
         previous.push(pixels);
       }
       frames[shot?.slot ?? captured] = Buffer.from(frame.data, 'base64');
+      lastCapture = target;
       captured++;
       next += step;
+    }
+    if (options.perf) {
+      // Neither the stepped 16 ms clock nor screenshot encoding measures frame pacing.
+      await page.close();
+      const live = await browser.newPage({ viewport, hasTouch: touch });
+      await live.addInitScript({ content: meter });
+      await begin(live, gameUrl, host, timeoutMs, !!source.manifest.kadrum, touch, true);
+      perf = await measure(live, input, lastCapture, touch);
     }
     return started;
   });
 
+  const result = { skipped, gameplayStart, ...(stopped && { stopped }), ...(perf && { perf }) };
   if (output) {
     const files = frames.map((_, i) => join(output, `${viewport.width}x${viewport.height}-${i + 1}.${format}`));
     await mkdir(output, { recursive: true });
     for (const [i, frame] of frames.entries()) await writeFile(files[i]!, frame);
-    return { files, skipped, gameplayStart, ...(stopped && { stopped }) };
+    return { files, ...result };
   }
 
   // Capture once, preserve each manifest's own metadata and formatting.
@@ -258,7 +378,7 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
       }
     }
   }
-  return { files, skipped, gameplayStart, ...(stopped && { stopped }) };
+  return { files, ...result };
 }
 
 /** Compare 8x8 cells of the actual encoded frame without decoding full-size images in Node. */

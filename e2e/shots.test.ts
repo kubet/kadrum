@@ -94,12 +94,85 @@ it('captures a touch viewport with a tap, without changing covers or the manifes
     const output = join(dir, 'previews');
     const r = await shots(dir, { output, viewport: '844x390', touch: true, at: [100], format: 'png' });
     expect(r.gameplayStart).toBe(true);
+    expect(r.perf).toBeUndefined();
     expect(r.files).toEqual([join(output, '844x390-1.png')]);
     const png = await readFile(r.files[0]!);
     expect(pngSize(png)).toEqual({ width: 844, height: 390 });
     expect(Array.from(decodePng(png).rgba.slice(0, 3))).toEqual([0, 255, 0]);
     expect(await readFile(join(dir, 'kadrum.json'), 'utf8')).toBe(listing);
     await expect(readFile(join(dir, 'screenshots/1.png'))).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('replays touch input in real time and counts WebGL 1 and 2 draws once per submission, not per instance', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kadrum-perf-'));
+  try {
+    await cp(fileURLToPath(new URL('../examples/canvas-game', import.meta.url)), dir, { recursive: true });
+    await writeFile(join(dir, 'index.html'), `<!doctype html><style>body{margin:0;touch-action:none}</style><body><script type="module">
+      import { kadrum } from './kadrum.min.js';
+      const game = kadrum();
+      function context(kind) {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 8;
+        const gl = canvas.getContext(kind);
+        const program = gl.createProgram();
+        function attach(type, source) {
+          const shader = gl.createShader(type);
+          gl.shaderSource(shader, source);
+          gl.compileShader(shader);
+          gl.attachShader(program, shader);
+        }
+        attach(gl.VERTEX_SHADER, 'attribute float x; void main() { gl_Position=vec4(x,0.,0.,1.); gl_PointSize=1.; }');
+        attach(gl.FRAGMENT_SHADER, 'void main() { gl_FragColor=vec4(1.); }');
+        gl.linkProgram(program);
+        gl.useProgram(program);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0]), gl.STATIC_DRAW);
+        gl.vertexAttribPointer(0, 1, gl.FLOAT, false, 0, 0);
+        gl.enableVertexAttribArray(0);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array([0]), gl.STATIC_DRAW);
+        return gl;
+      }
+      const a = context('webgl'), b = context('webgl2');
+      const angle = a.getExtension('ANGLE_instanced_arrays');
+      const arrays = a.drawArrays.bind(a);
+      let started = false, held = false;
+      onpointerdown = e => {
+        if (e.pointerType !== 'touch') return;
+        if (!started) { started = true; game.gameplayStart(); }
+        else held = e.clientX === 80;
+      };
+      onpointerup = () => { held = false; };
+      function render() {
+        document.body.style.background = held ? 'lime' : 'red';
+        if (held) {
+          arrays(a.POINTS, 0, 1);
+          a.drawElements(a.POINTS, 1, a.UNSIGNED_BYTE, 0);
+          angle.drawArraysInstancedANGLE(a.POINTS, 0, 1, 4);
+          angle.drawElementsInstancedANGLE(a.POINTS, 1, a.UNSIGNED_BYTE, 0, 4);
+          b.drawArrays(b.POINTS, 0, 1);
+          b.drawElements(b.POINTS, 1, b.UNSIGNED_BYTE, 0);
+          b.drawRangeElements(b.POINTS, 0, 0, 1, b.UNSIGNED_BYTE, 0);
+          b.drawArraysInstanced(b.POINTS, 0, 1, 4);
+          b.drawElementsInstanced(b.POINTS, 1, b.UNSIGNED_BYTE, 0, 4);
+        }
+        requestAnimationFrame(render);
+      }
+      requestAnimationFrame(render);
+      game.ready();
+    </script>`);
+    const r = await shots(dir, {
+      output: join(dir, 'previews'), viewport: '844x390', touch: true, format: 'png', perf: true,
+      at: [800, 300], input: '0:touchstart:1:80:310,0.65:touchend:1',
+    });
+    const colors = await Promise.all(r.files.map(async file => Array.from(decodePng(await readFile(file)).rgba.slice(0, 3))));
+    expect(colors).toEqual([[255, 0, 0], [0, 255, 0]]);
+    expect(r.perf).toMatchObject({ viewport: '844x390', touch: true, durationMs: 800, drawCalls: { max: 9 } });
+    expect(r.perf!.intervals).toBeGreaterThan(0);
+    expect(r.perf!.frameMs!.p50).toBeGreaterThan(0);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
