@@ -35,7 +35,8 @@ ${runtime}`,
     --save-to <dir>        Also save frames and listing order to a matching static source folder
     --output <dir>         Write previews only; leave listing and covers alone
     --viewport 844x390     Preview width x height in pixels (requires --output)
-    --touch                Enable touch and tap to start
+    --touch                Tap to start; add seconds:touchstart:id:x:y, touchmove:id:x:y or touchend:id
+                           e.g. --input 0:touchstart:1:60:300,0.2:touchstart:2:700:300,0.3:touchend:2,1:touchend:1
     --format webp|png      Default: webp
 ${timeout}`,
     `pwa [dir]                Add missing icons, manifest and head tags; refresh sw.js after edits
