@@ -52,7 +52,7 @@ function layout(title: string, body: string, options: Page = {}) {
 <link rel="apple-touch-icon" href="/icon-192.png"><link rel="stylesheet" href="/assets/style.css"></head>
 <body><a class="skip" href="#main">Skip to content</a>
 <div class="wall" aria-hidden="true"><div class="torch"></div></div>
-<header><a class="brand" aria-label="Kadrum" href="/">${mark}${lettering}</a><nav aria-label="Main">${nav}</nav>
+<header><div class="rail"><a class="brand" aria-label="Kadrum" href="/">${mark}${lettering}</a><nav aria-label="Main">${nav}</nav></div>
 <div class="search"><label for="query">${glyph('search')}</label><input id="query" type="search" aria-label="Search games" placeholder="Search games" autocomplete="off" aria-keyshortcuts="/"><kbd>/</kbd><button type="button" aria-label="Clear search">${glyph('close')}</button></div></header>
 <main id="main"><div class="heading">${options.heading ?? `<h1>${esc(title)}</h1>`}</div>
 <section id="results" hidden><h2>Search results</h2><div role="status">${state('Loading games.')}</div><ul class="grid"></ul></section>
