@@ -1,4 +1,12 @@
+import type { Category } from '@kadrum/cli';
 import { ochre, rock } from './brand.js';
+
+// Positions in the painted atlas, independent of the order of the catalogue.
+const signs: Record<Category, number> = {
+  action: 0, arcade: 1, puzzle: 2, racing: 3, sports: 4,
+  shooter: 5, platformer: 6, strategy: 7, simulation: 8, adventure: 9,
+  rpg: 10, card: 11, word: 12, music: 13, casual: 14,
+};
 
 export const CSS = `
 @font-face{
@@ -48,8 +56,10 @@ nav a{font-size:16px;font-weight:550;min-height:46px;color:var(--muted);position
 nav svg{width:23px;height:23px}
 nav a:hover,.categories a:hover,nav [aria-current]{color:var(--sun)}
 nav [aria-current]::after{content:'';position:absolute;bottom:1px;height:3px;left:6%;right:5%;background:var(--ochre);clip-path:polygon(0 41%,76% 0,100% 44%,47% 100%,8% 87%)}
-.search{justify-self:end;position:relative;color:var(--muted);width:min(17vw,224px);height:44px;border-bottom:1px solid #ffdc976b;font-size:15px;cursor:text}
-.search:hover,.search:focus-within{color:var(--sun);border-color:currentColor}
+.search{justify-self:end;position:relative;color:var(--muted);width:min(17vw,224px);height:44px;font-size:15px;cursor:text}
+.search::after{content:'';position:absolute;inset:auto 0 0;height:2px;background:currentColor;opacity:.5;clip-path:polygon(0 60%,9% 12%,40% 42%,76% 10%,100% 30%,87% 68%,25% 94%)}
+.search:hover,.search:focus-within{color:var(--sun)}
+.search:focus-within::after{opacity:1;height:3px}
 .search input{outline:none;min-width:0;width:100%;height:100%;color:var(--sand)}
 .search input::placeholder{color:var(--muted)}
 kbd{font:14px/20px system-ui;color:var(--muted);text-align:center;min-width:21px}
@@ -70,7 +80,6 @@ main:has(#results:not([hidden])) .heading{display:none}
 .primary::before,.primary::after{content:'';position:absolute;inset:0;z-index:-1;clip-path:polygon(1% 43%,9% 9%,37% 1%,81% 3%,92% 9%,100% 49%,93% 86%,80% 97%,21% 100%,7% 90%,0 60%)}
 .primary::before{background:#a6571d;transform:translateY(3px)}
 .primary::after{background:linear-gradient(165deg,#ffe4a0,#ffb555 64%,#ed9146);border-block:3px solid #ffdb86}
-.primary svg{width:18px;height:18px}
 .primary:hover{color:#1b100d;filter:brightness(1.13) drop-shadow(0 0 16px #fc822661)}
 .primary:active{transform:translateY(2px)}
 .portal{display:block;position:relative}
@@ -104,8 +113,8 @@ main:has(#results:not([hidden])) .heading{display:none}
 .warning{color:#ffcca2}
 
 /* Gait and travel are independent: hold each drawing, move the group. */
-.crossing{position:relative;overflow:hidden;pointer-events:none;margin:-116px auto 0;mask-image:linear-gradient(90deg,transparent,#000 5% 95%,transparent);z-index:-1}
-.procession{position:relative;aspect-ratio:7.8;min-height:132px}
+.crossing{position:relative;overflow:hidden;pointer-events:none;padding-top:30px;margin:-146px auto 0;mask-image:linear-gradient(90deg,transparent,#000 5% 95%,transparent);z-index:-1}
+.procession{position:relative;width:100%;aspect-ratio:7.8;min-height:132px}
 .herd{position:absolute;inset:0}
 .herd+.herd{left:100%;right:-100%}
 .herd i{
@@ -123,7 +132,7 @@ main:has(#results:not([hidden])) .heading{display:none}
 @keyframes stride{to{mask-position:calc((var(--pose) + 8) * 100% / 7) var(--y,0%)}}
 @media(prefers-reduced-motion:no-preference){
   .procession{animation:run 4.8s linear both}
-  .herd i{animation:stride .6s steps(8) 8}
+  .herd i{animation:stride .6s steps(8) 8 both}
   .card .cover img,.gallery a,.feature-media img{transition:transform .35s ease}
   .card:hover img,.gallery a:hover,.feature-media:hover img{transform:scale(1.045)}
 }
@@ -132,26 +141,59 @@ main:has(#results:not([hidden])) .heading{display:none}
 /* Smaller openings follow a seam through the rock. */
 .row{position:relative;max-width:1150px;margin:50px auto 0}
 .feature+.row{margin-top:16px}
-.row-head{margin-bottom:20px;gap:22px}
-.row-head::after{content:'';flex:1;height:4px;background:var(--line);clip-path:polygon(0 39%,24% 0,36% 41%,78% 27%,100% 45%,70% 76%,44% 64%,25% 94%)}
-.more{order:1}
+.row-head{margin-bottom:20px;gap:22px;justify-content:center;position:relative}
+.row-head .more{position:absolute;right:0}
 .row h2 svg:last-child{width:20px}
-.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px 20px;max-width:1150px;margin:auto}
+.grid{--columns:4;--gutter:20px;display:flex;justify-content:center;flex-wrap:wrap;gap:36px var(--gutter);max-width:1150px;margin:auto}
+.grid li{width:calc((100% + var(--gutter)) / var(--columns) - var(--gutter))}
 .card{display:block;text-align:center}
-.card .portal{filter:drop-shadow(0 4px 8px #0e080695)}
-.card .cover{aspect-ratio:1.83;clip-path:polygon(0 41%,8% 10%,39% 2%,72% 4%,94% 13%,100% 44%,95% 78%,82% 94%,48% 97%,26% 95%,6% 82%)}
-li:nth-child(even) .card .cover{clip-path:polygon(1% 24%,19% 7%,63% 2%,91% 9%,100% 38%,96% 74%,73% 98%,19% 92%,6% 77%)}
+.card .portal{background:url(/assets/threshold.webp) center/100% 100%;filter:drop-shadow(0 4px 8px #0e080695)}
+.card .cover{aspect-ratio:1.75;mask:url(/assets/opening.webp) center/100% 100%}
+.card .cover img[data-cover]{scale:1.15}
 .card strong{display:block;font:600 clamp(19px,1.9vw,26px)/1.25 var(--serif);margin:10px 0 0;letter-spacing:-.024em;text-shadow:0 2px 5px #160a08}
 .card:hover strong,.card:focus-visible strong,.row h2 a:hover{color:var(--sun)}
 .card:hover .portal,.card:focus-visible .portal,.gallery a:hover{filter:brightness(1.14)}
-.categories{max-width:880px;margin:auto;display:grid;gap:0 54px;grid-template-columns:1fr 1fr}
-.categories a{display:flex;align-items:center;gap:16px;padding:24px 6px;font:600 26px/1.3 var(--serif);letter-spacing:-.02em;border-bottom:1px solid var(--line)}
-.categories svg:first-child{color:var(--ochre);width:36px;height:36px}
-.categories svg:last-child{margin-left:auto;color:var(--muted);width:18px}
+
+/* Painted landmarks, then small groups of games, not empty shelves. */
+.animal{
+  display:block;width:135px;aspect-ratio:192/140;background:linear-gradient(135deg,#ffcc82,#d36328);
+  mask:url(/assets/signs.webp) no-repeat 0 0/500% 300% luminance
+}
+${Object.entries(signs).map(([name, index]) => `[data-sign=${name}]{mask-position:${index % 5 * 25}% ${Math.floor(index / 5) * 50}%}`).join('')}
+.heading .animal{margin:0 auto 10px}
+.categories{max-width:860px;margin:auto;display:flex;justify-content:center;flex-wrap:wrap;gap:42px}
+.categories li{width:calc(33.333% - 28px)}
+.categories li:last-child{width:100%}
+.categories a,.trail h2 a{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;padding:6px;font:600 26px/1.3 var(--serif);letter-spacing:-.02em}
+.categories svg{color:var(--ochre);width:26px;height:26px}
+.categories svg:last-child{width:18px}
+.categories .animal,.row .animal{margin-inline:calc(50% - 68px)}
+a:hover .animal,a:focus-visible .animal{background:var(--sun)}
+.trail{max-width:1080px;margin:80px auto 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:84px 40px;position:relative}
+.trail::before{
+  content:'';position:absolute;inset:-72px calc(-1 * var(--gap));pointer-events:none;z-index:-1;
+  background:url(/assets/wall.webp) center/100% 100%;opacity:.39;mask-image:radial-gradient(ellipse 52% 62%,black,transparent)
+}
+.trail .row{display:flex;justify-content:center;align-items:center;margin:0;gap:24px}
+.trail .row:only-child{grid-column:1/-1}
+.trail .row-head{margin:0;width:205px;flex:none}
+.trail .grid{flex-direction:column;gap:4px;margin:0}
+.trail li{width:auto}
+.trail .card{display:flex;align-items:center;text-align:left;gap:12px;min-height:50px}
+.trail .portal{width:63px;flex:none}
+.trail .cover{aspect-ratio:1.27}
+.trail strong{font:550 16px/1.25 system-ui,sans-serif;letter-spacing:0;margin:0}
+.trail .warning{font-size:13px}
+@supports(animation-timeline:view()){
+  @media(prefers-reduced-motion:no-preference){
+    @keyframes emerge{from{transform:translate(-20%,8%);opacity:.58}}
+    .trail .animal{animation:emerge linear both;animation-timeline:view();animation-range:entry 0% cover 30%}
+  }
+}
 #library{text-align:center}
 #library>p{margin-bottom:20px}
 #library .button{margin-top:15px}
-#library li:first-child{grid-column:span 2;grid-row:span 2}
+#library li:first-child{width:min(100%,560px)}
 #library li:first-child strong{font-size:30px}
 .install,.guide,.releases,.address,dl{max-width:720px;margin:44px auto 0}
 .install p,.guide p,.address a{display:block;margin-top:12px}
@@ -169,8 +211,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:16px 20px;font-size:14px
 .tags{gap:4px 18px}
 .tag{padding-block:5px;text-decoration:underline;text-underline-offset:5px;text-decoration-color:#ffb56190}
 .tag:hover{text-decoration-color:currentColor}
-.actions{justify-content:center;gap:12px 24px;margin-block:24px;text-shadow:none}
-.app{gap:6px}
+.actions{justify-content:center;gap:12px 24px;margin-block:12px;text-shadow:none;position:relative}
+.app{gap:6px;position:absolute;left:calc(50% + 74px)}
 .app svg{width:16px}
 dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 20px;font-size:15px;padding-top:24px;border-top:1px solid var(--line);text-align:left}
 dt,th{color:var(--muted);font-weight:450}
@@ -204,7 +246,8 @@ dialog::backdrop{background:#0d0b09f5}
 @media(max-width:1060px){
   :root{--gap:3vw}.brand svg+svg{width:96px}.brand svg:first-child{width:37px;height:37px}
   nav{gap:16px}nav a{font-size:14px;gap:6px}nav svg{width:20px;height:20px}kbd{display:none}
-  .grid{gap:28px 14px}.feature-media{width:80vw;aspect-ratio:2.12}
+  .grid{--gutter:14px;row-gap:28px}.feature-media{width:80vw;aspect-ratio:2.12}
+  .trail{gap:60px 24px}.trail .row{gap:12px}.trail .row-head{width:180px}.trail h2 a{font-size:22px}
 }
 @media(max-width:875px){
   :root{--gap:5vw}
@@ -213,13 +256,15 @@ dialog::backdrop{background:#0d0b09f5}
   .search{width:min(42vw,260px);font-size:16px}
   .feature-media{margin:0 calc(-1 * var(--gap));width:100vw;aspect-ratio:1.9}
   .feature-body,.game-head{margin-top:-13vw}
-  .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-  .categories{gap:0 20px}.categories a{font-size:21px}
+  .grid{--columns:3}
+  .categories{gap:24px 12px}.categories a{font-size:21px}
+  .trail{grid-template-columns:1fr;margin-top:54px}
+  .trail .row{gap:32px}.trail .grid{width:220px}
 }
 @media(max-width:640px){
   nav{justify-content:space-between;gap:6px}nav a{font-size:12px;gap:3px;flex-direction:column;justify-content:center;min-height:57px}nav svg{width:24px;height:24px}
   .brand{gap:7px}.search{height:40px;gap:6px}
-  .wall{height:702px;background-size:177% 116%,auto 80%;background-position:center top;background-repeat:no-repeat}
+  .wall{height:702px;background-size:177% 98%,auto 80%;background-position:center top;background-repeat:no-repeat;mask-image:linear-gradient(#0003,#0005 14%,#000 29% 42%,#0007 65%,transparent 86%)}
   .wall::before,.torch{background-size:100% 55%;background-position:center 73%;opacity:.18;background-repeat:no-repeat}
   .feature-media{aspect-ratio:1.54;margin-top:-8px}
   .feature-body,.game-head{margin-top:-14vw}
@@ -228,7 +273,7 @@ dialog::backdrop{background:#0d0b09f5}
   .primary{min-width:142px;min-height:52px;font-size:18px}
   .feature .primary,.actions [data-launch]{width:90px;height:90px;margin-top:8px;font-size:17px}
   .primary svg{width:20px;height:20px}
-  .crossing{margin:-87px calc(-1 * var(--gap)) 0}
+  .crossing{padding-top:12px;margin:-99px calc(-1 * var(--gap)) 0}
   .procession{min-height:102px;aspect-ratio:5.2}
   .herd i:nth-child(1){--size:21%;left:0;bottom:28%}
   .herd i:nth-child(2),.herd i:nth-child(6){display:none}
@@ -237,10 +282,19 @@ dialog::backdrop{background:#0d0b09f5}
   .herd i:nth-child(5){--size:19%;left:64%;bottom:28%}
   .herd i:nth-child(7){--size:21%;left:80%;bottom:7%}
   .row{margin-top:34px}.feature+.row{margin-top:10px}.row-head{gap:14px;margin-bottom:14px}
-  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 10px}.card strong{margin-top:6px}
-  .categories{grid-template-columns:1fr}.categories a{padding:17px 4px}
-  .gallery{gap:8px;margin-top:24px}.gallery a{width:28vw}.actions{margin-block:20px;gap:16px}
-  #library li:first-child{grid-row:auto}#library li:first-child strong{font-size:24px}
+  .grid{--columns:2;--gutter:10px;row-gap:22px}.card strong{margin-top:6px}
+  .categories li{width:calc(50% - 6px)}.categories a{padding:8px 0;gap:6px;font-size:19px}
+  .categories svg{width:20px;height:20px}
+  .animal{width:104px}.categories .animal,.row .animal{margin-inline:calc(50% - 52px)}
+  .trail{gap:42px}
+  .trail .row{gap:14px;justify-content:space-between}
+  .trail .row-head{width:42%;margin:0}
+  .trail h2 a{font-size:20px;gap:6px;padding:0}
+  .trail .grid{width:54%}.trail .card{gap:6px;min-height:46px}.trail strong{font-size:14px}
+  .trail .portal{width:46px}
+  .gallery{gap:8px;margin-top:24px}.gallery a{width:28vw}.actions{margin-block:14px;gap:6px;flex-direction:column}
+  .app{position:static}
+  #library li:first-child strong{font-size:24px}
   table{font-size:13px}th,td{padding-right:6px}.lightbox-bar,.lightbox-nav{gap:8px;padding:4px}.lightbox .button{padding-inline:10px;font-size:14px}
   .player-bar [data-fullscreen] span{position:absolute;clip-path:inset(50%);width:1px;overflow:hidden}.player-bar [data-fullscreen]{padding-left:20px}.player-bar button{gap:6px}
 }

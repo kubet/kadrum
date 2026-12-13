@@ -113,6 +113,10 @@ function groups(cards: Card[]) {
   return shelves;
 }
 
+function categoryLink(k: Category) {
+  return `<a href="/category/${k}"><i class="animal" data-sign="${k}" aria-hidden="true"></i>${glyph(k)}${labels[k]}${glyph('arrow')}</a>`;
+}
+
 export function homePage(cards: Card[], origin: string) {
   const featured = cards.find((x) => screenshot(x.creation, origin)) ?? cards[0];
   if (!featured) return layout('Store', state('No games have been published yet.'), { section: 'store' });
@@ -127,16 +131,18 @@ export function homePage(cards: Card[], origin: string) {
   const shelves = groups(cards);
   let body = feature(featured, origin);
   if (fresh.length) body += row(fresh, `<h2>New</h2><a class="more" href="/games">All games ${glyph('arrow')}</a>`);
+  if (shelves.size) body += '<div class="trail">';
   for (const k of CATEGORIES) {
     const list = shelves.get(k);
-    if (list) body += row(list, `<h2><a href="/category/${k}">${glyph(k)}${labels[k]} ${glyph('arrow')}</a></h2>`);
+    if (list) body += row(list, `<h2>${categoryLink(k)}</h2>`);
   }
+  if (shelves.size) body += '</div>';
   return layout('Store', body, { section: 'store', heading: '<h1 class="sr">Store</h1>' });
 }
 
 export function categoriesPage(cards: Card[]) {
   const shelves = groups(cards);
-  const links = CATEGORIES.filter((k) => shelves.has(k)).map((k) => `<li><a href="/category/${k}">${glyph(k)}${labels[k]}${glyph('arrow')}</a></li>`);
+  const links = CATEGORIES.filter((k) => shelves.has(k)).map((k) => `<li>${categoryLink(k)}</li>`);
   const body = cards.length ? `<ul class="categories">${links.join('')}<li><a href="/games">${glyph('categories')}All games${glyph('arrow')}</a></li></ul>` : state('No games have been published yet.');
   return layout('Categories', body, { section: 'categories' });
 }
@@ -144,7 +150,7 @@ export function categoriesPage(cards: Card[]) {
 export function listingPage(all: Card[], origin: string, category?: Category) {
   const cards = category ? all.filter(({ creation }) => creation.categories?.includes(category)) : all;
   const title = category ? labels[category] : 'All games';
-  const heading = category ? `<a class="crumb" href="/categories">${glyph('back')}Categories</a><h1>${glyph(category)}${title}</h1>` : '<h1>All games</h1>';
+  const heading = category ? `<a class="crumb" href="/categories">${glyph('back')}Categories</a><i class="animal" data-sign="${category}" aria-hidden="true"></i><h1>${glyph(category)}${title}</h1>` : '<h1>All games</h1>';
   const body = `<ul class="grid catalog">${cards.map((x) => card(x, origin, !category)).join('')}</ul>`;
   return layout(title, body + (cards.length ? '' : state(`No ${category ? title.toLowerCase() + ' ' : ''}games yet.`)), { section: category ? 'categories' : 'store', heading });
 }
