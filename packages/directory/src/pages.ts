@@ -191,7 +191,9 @@ function gallery(c: Creation, shots: string[]) {
 
 function player(c: Creation, origin: string) {
   const latest = c.releases.at(-1)!;
-  const src = `${origin}/${encodeURIComponent(c.id)}/${encodePath(latest.entry ?? c.entry ?? 'index.html')}`;
+  // Play the release shown on the listing, outside the scope of any old
+  // cache-first worker. Only "Open as app" needs a stable installation URL.
+  const src = `${origin}/${latest.digest.replace(':', '-')}/${encodePath(latest.entry ?? c.entry ?? 'index.html')}`;
   return `<dialog class="player" aria-label="${esc(c.name)}" data-player><div class="viewport">
 <div class="player-bar"><button data-back>${glyph('back')}Back</button><strong>${esc(c.name)}</strong><button data-fullscreen hidden>${glyph('fullscreen')}<span>Fullscreen</span></button></div>
 <div class="stage" data-play="${esc(src)}" data-id="${esc(c.id)}" data-build="${esc(latest.digest)}" data-name="${esc(c.name)}"><div role="status">${state('Loading game.')}</div></div></div></dialog>`;

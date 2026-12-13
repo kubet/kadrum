@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { Browser } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { loadBrowser as launch } from '../packages/cli/dist/browser.js';
-import { encodePng, publishDirectory } from '../packages/cli/dist/index.js';
+import { encodePng, makePwa, publishDirectory } from '../packages/cli/dist/index.js';
 import { addCreation, metrics, startDirectory } from '../packages/directory/dist/index.js';
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
@@ -87,6 +87,38 @@ it('publishes over HTTP with kadrum publish --directory, then plays the uploaded
   await page.click('[data-launch]');
   await expect.poll(() => page.frames().length).toBeGreaterThan(1);
   await page.frameLocator('iframe').locator('canvas').waitFor();
+});
+
+it('plays the release on the listing on the first visit and reopens it offline', async () => {
+  const game = join(data, 'updates');
+  await cp(here('../examples/canvas-game'), game, { recursive: true });
+  const manifest = join(game, 'kadrum.json');
+  const m = JSON.parse(await readFile(manifest, 'utf8'));
+  const script = await readFile(join(game, 'game.js'), 'utf8');
+  const publish = async (version: string) => {
+    await writeFile(manifest, JSON.stringify({ ...m, id: 'e2e.updates', version }));
+    await writeFile(join(game, 'game.js'), `${script}\ndocument.title = '${version}';`);
+    await makePwa(game);
+    return publishDirectory(game, { url: d.url, keyFile: join(data, 'updates.pem') });
+  };
+  const page = await browser.newPage();
+  await page.goto(d.url);
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const play = async (version: string) => {
+    await page.goto(`${d.url}c/e2e.updates#play`);
+    const frame = await (await page.waitForSelector('iframe')).contentFrame();
+    await frame!.waitForLoadState('load');
+    expect(await frame!.title()).toBe(version);
+    await frame!.waitForFunction(() => navigator.serviceWorker.controller !== null);
+    await page.goto('about:blank');
+  };
+  await publish('1.0.0');
+  await play('1.0.0');
+  await publish('2.0.0');
+  await play('2.0.0');
+  await page.context().setOffline(true);
+  await play('2.0.0');
+  await page.close();
 });
 
 it('opens an uncached game after the first navigation connection drops', async () => {

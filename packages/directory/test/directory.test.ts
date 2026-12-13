@@ -212,6 +212,9 @@ describe('directory', () => {
     const latest = await fetch(`${d.gameUrl}test.latest/index.html`);
     expect([latest.headers.get('x-kadrum-build'), latest.headers.get('cache-control')]).toEqual([second, 'no-cache']);
     expect(await latest.text()).toContain('<title>v2 ');
+    const listing = await (await fetch(`${d.url}c/test.latest`)).text();
+    expect(listing).toContain(`data-play="${d.gameUrl}${second.replace(':', '-')}/index.html"`);
+    expect(listing).toContain(`href="${d.gameUrl}test.latest/"`);
     const pinned = await fetch(`${d.gameUrl}${first.replace(':', '-')}/index.html`);
     expect(pinned.headers.get('cache-control')).toContain('immutable');
     expect(await pinned.text()).not.toContain('<title>v2 ');
@@ -329,7 +332,7 @@ describe('public game origin', () => {
     const pub = await startDirectory({ dataDir: dir, gameOrigin: 'https://play.example.com' });
     await addCreation(pub.store, { dir: example });
     const page = await (await fetch(`${pub.url}c/kadrum.example.dodge`)).text();
-    expect(page).toContain('data-play="https://play.example.com/kadrum.example.dodge/index.html"');
+    expect(page).toMatch(/data-play="https:\/\/play\.example\.com\/sha256-[0-9a-f]{64}\/index\.html"/);
     expect(pub.gameUrl).toBe('https://play.example.com/');
     await pub.close();
     await rm(dir, { recursive: true, force: true });
@@ -459,7 +462,7 @@ describe('store', () => {
     expect(body).toContain('<meta property="og:image" content="https://kadrum.dev/preview.jpg">');
   });
 
-  it('escapes the entry path in both the player URL and the pinned build link', async () => {
+  it('escapes the entry path for both the embedded release and the standalone app', async () => {
     const game = await listed('test.entry', { entry: 'play%20here.html' });
     await rename(join(game, 'index.html'), join(game, 'play%20here.html'));
     const { creation } = await addCreation(s.store, { dir: game });
@@ -467,9 +470,10 @@ describe('store', () => {
     const play = body.match(/data-play="([^"]+)"/)![1]!;
     expect((await fetch(play)).status).toBe(200);
     const standalone = await fetch(`${s.gameUrl}test.entry/?mode=solo`);
-    expect(standalone.url).toBe(`${play}?mode=solo`);
+    expect(standalone.url).toBe(`${s.gameUrl}test.entry/play%2520here.html?mode=solo`);
     expect(standalone.status).toBe(200);
-    expect(body).toContain(`href="${s.gameUrl}${creation.releases[0]!.digest.replace(':', '-')}/play%2520here.html"`);
+    expect(play).toBe(`${s.gameUrl}${creation.releases[0]!.digest.replace(':', '-')}/play%2520here.html`);
+    expect(body).toContain(`href="${play}"`);
   });
 
   it('clears listing fields when a release drops them, and keeps every release in the history', async () => {
