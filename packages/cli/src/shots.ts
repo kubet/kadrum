@@ -1,9 +1,12 @@
-import { mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { CDPSession, Page } from 'playwright-core';
 import { MANIFEST_FILE, MAX_SCREENSHOTS } from './manifest.js';
 import { changedFraction, decodePng, type Pixels } from './png.js';
 import { readManifest } from './read-manifest.js';
+import { distribution, meter, routeStats, type Trace } from './route-perf.js';
+import { routeScript, viewportSize } from './route-script.js';
+import { sheet, type Panel } from './route-sheet.js';
 import { startPlay, waitForReady, withGame } from './run.js';
 
 const listingSize = { width: 1280, height: 720 };
@@ -61,8 +64,8 @@ interface Control {
   apply(page: Page, cdp: CDPSession): Promise<void>;
 }
 
-function controls(input: string, viewport: typeof listingSize, touch: boolean): Control[] {
-  const contacts = new Map<number, { id: number; x: number; y: number }>();
+function controls(input: string, viewport: typeof listingSize, touch: boolean,
+  contacts = new Map<number, { id: number; x: number; y: number }>()) {
   const sequence: Control[] = [];
   for (const token of input.split(',')) {
     const [seconds, action, ...args] = token.split(':').map((s) => s.trim());
@@ -161,60 +164,45 @@ function state(page: Page) {
   });
 }
 
-// Install before the game can cache bound methods. One sample per browser frame,
-// not per game callback, canvas, pass or instance. Ignore the enclosing host.
-const meter = `(() => {
-  if (window === top || window.parent !== top) return;
-  let draws = 0;
-  function count(target, names) {
-    for (const name of names) {
-      const method = target[name];
-      if (!method) continue;
-      target[name] = function () {
-        draws++;
-        return Reflect.apply(method, this, arguments);
-      };
+/** Share one forward-only clock and contact sequence across all capture phases. */
+async function seeker(page: Page, input: Control[], cdp: CDPSession) {
+  const game = page.mainFrame().childFrames()[0]!;
+  let { elapsed, end } = await state(page);
+  let control = 0;
+  return async (target: number) => {
+    // Stop regularly on long seeks. Input and screenshot encoding don't spend game time.
+    while (!end) {
+      const action = input[control];
+      const until = Math.min(target, action?.ms ?? target);
+      if (elapsed < until) {
+        const delta = Math.min(until - elapsed, 500);
+        await page.clock.runFor(delta);
+        elapsed += delta;
+      } else if (action && action.ms <= target) {
+        await action.apply(page, cdp);
+        control++;
+      } else break;
+      end = (await state(page)).end;
     }
-  }
-  const gl = globalThis.WebGLRenderingContext?.prototype;
-  const gl2 = globalThis.WebGL2RenderingContext?.prototype;
-  if (gl) {
-    count(gl, ['drawArrays', 'drawElements']);
-    const seen = new WeakSet();
-    const get = gl.getExtension;
-    gl.getExtension = function (name) {
-      const ext = Reflect.apply(get, this, arguments);
-      if (ext && ext.drawArraysInstancedANGLE && !seen.has(ext)) {
-        seen.add(ext);
-        count(ext, ['drawArraysInstancedANGLE', 'drawElementsInstancedANGLE']);
-      }
-      return ext;
-    };
-  }
-  if (gl2) count(gl2, ['drawArrays', 'drawElements', 'drawRangeElements', 'drawArraysInstanced', 'drawElementsInstanced']);
-  const samples = globalThis.__kadrumFrames = [];
-  function sample(t) {
-    samples.push(performance.timeOrigin + t, draws);
-    draws = 0;
-    requestAnimationFrame(sample);
-  }
-  requestAnimationFrame(sample);
-})();`;
-
-function distribution(values: number[]): Distribution | null {
-  if (!values.length) return null;
-  values.sort((a, b) => a - b);
-  const rank = (p: number) => Number(values[Math.ceil(values.length * p) - 1]!.toFixed(2));
-  return { p50: rank(0.5), p95: rank(0.95), max: rank(1) };
+    if (!end) {
+      // Wait two compositor ticks for a cross-origin WebGL surface without advancing game time.
+      await game.evaluate('document.documentElement.animate(null, 1).finished.then(() => {})');
+      end = (await state(page)).end;
+    }
+    return end;
+  };
 }
 
-async function measure(page: Page, input: Control[], durationMs: number, touch: boolean): Promise<NonNullable<ShotsResult['perf']>> {
+async function measure(page: Page, input: Control[], durationMs: number): Promise<Trace> {
   const cdp = await page.context().newCDPSession(page);
   // The host and the game iframe have different performance.timeOrigins.
-  const { from, elapsed } = await page.evaluate(() => {
+  const { from, elapsed, readyMs } = await page.evaluate(() => {
     const now = performance.now();
-    const start = (globalThis as typeof globalThis & { __kadrum: { startedAt?: number } }).__kadrum.startedAt ?? now;
-    return { from: performance.timeOrigin + start, elapsed: now - start };
+    const { startedAt, timeline } = (globalThis as typeof globalThis & {
+      __kadrum: { startedAt?: number; timeline: { stage: string; t: number }[] };
+    }).__kadrum;
+    const start = startedAt ?? now;
+    return { from: performance.timeOrigin + start, elapsed: now - start, readyMs: timeline.find(e => e.stage === 'ready')?.t ?? null };
   });
   const origin = performance.now() - elapsed;
   async function until(ms: number) {
@@ -230,22 +218,136 @@ async function measure(page: Page, input: Control[], durationMs: number, touch: 
   await until(durationMs);
   const { end } = await state(page);
   if (end) throw new Error(`Game reported ${end} in the real-time --perf replay. Try earlier --at times or adjust --input.`);
-  const samples = await page.mainFrame().childFrames()[0]!.evaluate<number[]>('globalThis.__kadrumFrames');
+  const trace = await page.mainFrame().childFrames()[0]!.evaluate<Omit<Trace, 'from' | 'readyMs'>>('globalThis.__kadrumTrace');
+  return { ...trace, from, readyMs };
+}
+
+function shotStats({ frames, from }: Trace, viewport: typeof listingSize, durationMs: number, touch: boolean) {
   const times: number[] = [], draws: number[] = [];
   let over33ms = 0;
-  for (let i = 2; i < samples.length; i += 2) {
-    const previous = samples[i - 2]!, t = samples[i]!;
+  for (let i = 1; i < frames.length; i++) {
+    const previous = frames[i-1]!.at, t = frames[i]!.at;
     if (previous < from || t > from + durationMs) continue;
     const dt = t - previous;
     if (dt > 1000 / 30) over33ms++;
     times.push(dt);
-    draws.push(samples[i + 1]!);
+    draws.push(frames[i]!.draws);
   }
-  const { width, height } = page.viewportSize()!;
+  const { width, height } = viewport;
   return {
     viewport: `${width}x${height}`, touch, durationMs, intervals: times.length, over33ms,
     frameMs: distribution(times), drawCalls: distribution(draws),
   };
+}
+
+/** Run named segments without touching the export, including on budget failure. */
+export async function routes(dir: string, script: string, output: string, timeoutMs: number) {
+  if (!output) throw new Error('Route evidence requires --output.');
+  const route = routeScript(await readFile(script, 'utf8'));
+  const devices = route.devices.map(device => {
+    const contacts = new Map<number, { id: number; x: number; y: number }>();
+    const actions: Control[] = [];
+    for (const { input, name, fromMs, durationMs } of route.segments) {
+      const tokens = typeof input === 'string' ? input : input?.[device.name];
+      if (!tokens) continue;
+      for (const action of controls(tokens, device.size, device.touch, contacts)) {
+        if (action.ms > durationMs) throw new Error(`Input after the end of ${name} on ${device.name}.`);
+        action.ms += fromMs;
+        actions.push(action);
+      }
+    }
+    return { ...device, actions };
+  });
+  const source = await readManifest(dir);
+  if (!source) throw new Error(`No ${MANIFEST_FILE} in ${dir}. Run: kadrum init ${dir}`);
+  const entry = source.manifest.entry ?? 'index.html';
+  if (!(await stat(join(dir, entry)).catch(() => null))?.isFile()) throw new Error(`Missing ${entry} in ${dir}. Check "entry" in ${MANIFEST_FILE}.`);
+  const protocol = !!source.manifest.kadrum;
+  await mkdir(output, { recursive: true });
+  const staging = await mkdtemp(join(output, '.kadrum-'));
+  const files: string[] = [];
+  function save(name: string) {
+    files.push(join(output, name));
+    return join(staging, name);
+  }
+  try {
+    const result = await withGame({ dir, entry }, async (browser, gameUrl, host) => {
+      const runs = [];
+      for (const [index, device] of devices.entries()) {
+        const { name, viewport, touch, actions } = device;
+        const options = { viewport: device.size, hasTouch: touch };
+        const prefix = `${index + 1}-${viewport}`;
+        const phases = route.phases.map((phase, i) => ({ ...phase, file: `${prefix}-${i + 1}.png` }));
+        if (phases.length || route.mode === 'simulated') {
+          const page = await browser.newPage(options);
+          await begin(page, gameUrl, host, timeoutMs, protocol, touch);
+          const cdp = await page.context().newCDPSession(page);
+          const seek = await seeker(page, actions, cdp);
+          for (const phase of phases) {
+            const end = await seek(phase.ms);
+            if (end) throw new Error(`${name}: game reported ${end} before phase ${phase.name}.`);
+            const frame = await cdp.send('Page.captureScreenshot', { format: 'png' });
+            await writeFile(save(phase.file), frame.data, 'base64');
+          }
+          if (route.mode === 'simulated' && phases.at(-1)?.ms !== route.durationMs) {
+            const end = await seek(route.durationMs);
+            if (end) throw new Error(`${name}: game reported ${end} before route end.`);
+          }
+          await page.close();
+        }
+        let trace: Trace | null = null;
+        if (route.mode === 'realtime') {
+          const live = await browser.newPage(options);
+          await live.addInitScript({ content: meter });
+          await begin(live, gameUrl, host, timeoutMs, protocol, touch, true);
+          trace = await measure(live, actions, route.durationMs);
+          await live.close();
+        }
+        const segments = route.segments.map(({ name, region, revisitOf, fromMs, durationMs, limits }) => ({
+          name, region, ...(revisitOf && { revisitOf }), fromMs, durationMs,
+          ...routeStats(trace, fromMs, durationMs, limits),
+        }));
+        const renderer = trace?.renderer ?? null;
+        const backend = !trace ? 'simulated' : !trace.frames.some(frame => frame.webgl) ? 'no-webgl' :
+          !renderer ? 'unknown' : /swiftshader|llvmpipe|softpipe|software|basic render/i.test(renderer) ? 'software-webgl' : 'webgl';
+        runs.push({
+          device: name, viewport, touch, backend, renderer,
+          readyMs: trace?.readyMs ?? null, firstInputMs: trace?.firstInputMs ?? null, phases, segments,
+        });
+      }
+      const page = await browser.newPage();
+      for (const [i, run] of runs.entries()) {
+        for (let j = 0; j < run.phases.length; j += 5) {
+          const panels = run.phases.slice(j, j + 5).map(phase => ({
+            path: join(staging, phase.file), label: `${phase.name} · ${phase.ms} ms`,
+          }));
+          await sheet(page, panels, save(`contact-${i + 1}-${1 + j / 5}.png`));
+        }
+      }
+      for (const [i, { reference, images, phase }] of route.comparisons.entries()) {
+        const ref = { path: resolve(dirname(script), reference), label: `Reference · ${basename(reference)}` };
+        const panels: Panel[] = [];
+        if (phase) {
+          for (const run of runs) {
+            const { file } = run.phases.find(p => p.name === phase)!;
+            panels.push({ path: join(staging, file), label: `${run.device} · ${run.viewport} · ${phase}` });
+          }
+        }
+        for (const image of images ?? []) panels.push({ path: resolve(dirname(script), image), label: basename(image) });
+        for (let j = 0; j < panels.length; j += 4) {
+          await sheet(page, [ref, ...panels.slice(j, j + 4)], save(`comparison-${i + 1}-${1 + j / 4}.png`));
+        }
+      }
+      await page.close();
+      const ok = runs.every(run => run.segments.every(segment => !segment.failures.length));
+      return { ok, files, mode: route.mode, browser: browser.version(), handsetMeasurement: false, runs };
+    });
+    await writeFile(save('report.json'), JSON.stringify(result, null, 2) + '\n');
+    for (const file of files) await rename(join(staging, basename(file)), file);
+    return result;
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
 }
 
 export async function shots(dir: string, options: ShotsOptions = {}): Promise<ShotsResult> {
@@ -264,11 +366,7 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
   let viewport = listingSize;
   if (options.viewport !== undefined) {
     if (!output) throw new Error('Custom --viewport requires --output so listing covers stay 1280x720.');
-    const size = /^([1-9]\d*)x([1-9]\d*)$/.exec(options.viewport);
-    if (!size || !size.slice(1).every(n => Number(n) >= 8 && Number(n) <= 4096)) {
-      throw new Error('Use --viewport WIDTHxHEIGHT, 8 to 4096 pixels per side, e.g. 844x390.');
-    }
-    viewport = { width: Number(size[1]), height: Number(size[2]) };
+    viewport = viewportSize(options.viewport);
   }
   const input = options.input === undefined ? [] : controls(options.input, viewport, touch);
   // Play forward once, but save each capture in its requested listing slot.
@@ -293,11 +391,9 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
   const capture = (save: (slot: number, data: string) => void | Promise<void>) => withGame({ dir, entry }, async (browser, gameUrl, host) => {
     const page = await browser.newPage({ viewport, hasTouch: touch });
     const started = await begin(page, gameUrl, host, timeoutMs, !!source.manifest.kadrum, touch);
-    const game = page.mainFrame().childFrames()[0]!;
     const cdp = await page.context().newCDPSession(page);
+    const seek = await seeker(page, input, cdp);
     const previous: Pixels[] = [];
-    let { elapsed, end } = await state(page);
-    let control = 0;
     const step = spanMs / count;
     let next = step;
     let captured = 0;
@@ -305,27 +401,7 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
     while (schedule ? captured < schedule.length : captured < count && next <= spanMs * 2) {
       const shot = schedule?.[captured];
       const target = Math.round(shot?.ms ?? next);
-      // Stop regularly on long seeks. Never fast-forward past rAF callbacks or let
-      // input, screenshot encoding or duplicate checks consume gameplay time.
-      while (!end) {
-        const action = input[control];
-        const until = Math.min(target, action?.ms ?? target);
-        if (elapsed < until) {
-          const delta = Math.min(until - elapsed, 500);
-          await page.clock.runFor(delta);
-          elapsed += delta;
-        } else if (action && action.ms <= target) {
-          await action.apply(page, cdp);
-          control++;
-        } else break;
-        end = (await state(page)).end;
-      }
-      if (!end) {
-        // A cross-origin WebGL surface may still show the previous paint. An
-        // empty animation spans two compositor ticks without advancing game time.
-        await game.evaluate('document.documentElement.animate(null, 1).finished.then(() => {})');
-        end = (await state(page)).end;
-      }
+      const end = await seek(target);
       if (end) {
         stopped = `Game reported ${end} before the ${target / 1000}s capture. Try earlier --at times or use --input to keep playing.`;
         if (at || !captured) throw new Error(stopped);
@@ -352,7 +428,7 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
       const live = await browser.newPage({ viewport, hasTouch: touch });
       await live.addInitScript({ content: meter });
       await begin(live, gameUrl, host, timeoutMs, !!source.manifest.kadrum, touch, true);
-      perf = await measure(live, input, lastCapture, touch);
+      perf = shotStats(await measure(live, input, lastCapture), viewport, lastCapture, touch);
     }
     return started;
   });

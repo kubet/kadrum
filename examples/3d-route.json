@@ -1,0 +1,43 @@
+{
+  "devices": [
+    { "name": "keys", "viewport": "1280x800" },
+    { "name": "upright", "viewport": "390x844", "touch": true },
+    { "name": "wide", "viewport": "844x390", "touch": true }
+  ],
+  "limits": { "drawCalls": 90, "triangles": 170000, "liveTextures": 4 },
+  "segments": [
+    {
+      "name": "Launch", "region": "Centre lane", "durationMs": 600,
+      "phases": [{ "name": "Glide", "atMs": 400 }]
+    },
+    {
+      "name": "Bank left", "region": "Left bank", "durationMs": 350,
+      "input": {
+        "keys": "0:keydown:ArrowLeft",
+        "upright": "0:touchstart:1:160:620,0.04:touchmove:1:75:620",
+        "wide": "0:touchstart:1:180:270,0.04:touchmove:1:95:270"
+      },
+      "phases": [{ "name": "Turn out", "atMs": 320 }]
+    },
+    {
+      "name": "Stop steering", "region": "Outside lane", "durationMs": 500,
+      "input": { "keys": "0:keyup:ArrowLeft", "upright": "0:touchend:1", "wide": "0:touchend:1" },
+      "phases": [{ "name": "Coast", "atMs": 450 }],
+      "limits": { "liveTextures": 0 }
+    },
+    {
+      "name": "Bank right", "region": "Left bank", "durationMs": 350,
+      "input": {
+        "keys": "0:keydown:ArrowRight",
+        "upright": "0:touchstart:2:75:620,0.04:touchmove:2:160:620",
+        "wide": "0:touchstart:2:95:270,0.04:touchmove:2:180:270"
+      },
+      "phases": [{ "name": "Turn back", "atMs": 320 }]
+    },
+    {
+      "name": "Revisit", "region": "Centre lane", "durationMs": 600,
+      "input": { "keys": "0:keyup:ArrowRight", "upright": "0:touchend:2", "wide": "0:touchend:2" },
+      "phases": [{ "name": "Level", "atMs": 550 }]
+    }
+  ]
+}

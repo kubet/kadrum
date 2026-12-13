@@ -10,7 +10,7 @@ export { pack, unpack } from './tar.js';
 export { blankJsComments, classify, extractRefs } from './refs.js';
 export { report, reportMarkdown, type Report } from './report.js';
 export { run, type RunResult } from './run.js';
-export { setJsonField, shots, type ShotsOptions, type ShotsResult } from './shots.js';
+export { routes, setJsonField, shots, type ShotsOptions, type ShotsResult } from './shots.js';
 export { guarded, listen, requestPath, sendFile, serve } from './serve.js';
 export { checkPwa, encodePng, intoHead, makePwa, placeholderIcon, serviceWorker, type PwaResult } from './pwa.js';
 export { address, canonical, identity, verifyRelease, type ReleaseRecord, type SignedRelease } from './names.js';

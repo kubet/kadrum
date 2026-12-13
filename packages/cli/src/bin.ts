@@ -13,7 +13,7 @@ import { makePwa } from './pwa.js';
 import { releaseReport, reportMarkdown } from './report.js';
 import { run } from './run.js';
 import { serve } from './serve.js';
-import { shots } from './shots.js';
+import { routes, shots } from './shots.js';
 
 function help(command?: string): string {
   const timeout = '    --timeout <ms>         Wait for startup (default 15000)';
@@ -40,6 +40,7 @@ ${runtime}`,
     --touch                Tap to start; add seconds:touchstart:id:x:y, touchmove:id:x:y or touchend:id
                            e.g. --input 0:touchstart:1:60:300,0.2:touchstart:2:700:300,0.3:touchend:2,1:touchend:1
     --perf                 Replay through the last shot in real time; report frame ms and WebGL draws
+    --route <file.json>    Named segments, viewports, phase sheets and budgets (requires --perf and --output)
     --format webp|png      Default: webp
 ${timeout}`,
     `pwa [dir]                Add missing icons, manifest and head tags; refresh sw.js after edits
@@ -87,6 +88,7 @@ const args = () => parseArgs({
     viewport: { type: 'string' },
     touch: { type: 'boolean' },
     perf: { type: 'boolean' },
+    route: { type: 'string' },
     'refresh-icons': { type: 'boolean' },
     count: { type: 'string' },
     format: { type: 'string' },
@@ -225,6 +227,21 @@ async function main(): Promise<number> {
       return r.errors.length ? 1 : 0;
     }
     case 'shots': {
+      if (o.route !== undefined) {
+        if (!o.perf || !o.output || Object.keys(o).some(k => !['route', 'perf', 'output', 'timeout', 'json'].includes(k))) {
+          throw new Error('Use shots --perf --route <file.json> --output <dir> [--timeout ms] [--json]. Put input and viewport options in the route.');
+        }
+        const result = await routes(dir, o.route, o.output, timeoutMs);
+        if (o.json) print(result);
+        else {
+          print(`wrote   ${result.files.join(', ')}`);
+          for (const run of result.runs) for (const segment of run.segments) {
+            for (const failure of segment.failures) print(`${run.device} / ${segment.name}: ${failure}`);
+          }
+          print(result.ok ? 'PASS' : 'FAIL');
+        }
+        return result.ok ? 0 : 1;
+      }
       const at = o.at?.split(',').map((x) => x.trim() ? Number(x) * 1000 : NaN);
       if (o.format !== undefined && o.format !== 'webp' && o.format !== 'png') throw new Error('--format is webp or png');
       const r = await shots(dir, {
