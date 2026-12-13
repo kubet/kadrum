@@ -6,12 +6,13 @@ import { favicon, rock } from './brand.js';
 export const themeColor = rock;
 
 const icons = [192, 512].map((size) => ({ src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png', purpose: 'any maskable' }));
-const stone = ['basalt', 'herd', 'opening', 'threshold', 'grain', 'sill', 'window'].map((name) => `/assets/${name}.webp`);
+const stone = ['wall', 'traces', 'herd', 'opening', 'threshold', 'grain', 'seal'].map((name) => `/assets/${name}.webp`);
+const previous = ['basalt', 'sill', 'window'].map((name) => `/assets/${name}.webp`);
 const font = '/assets/spectral.woff2';
 const shell = ['/', '/assets/style.css', '/assets/client.js', font, ...stone, '/manifest.webmanifest', '/icon.svg'];
 // Don't download the large install icons or the player just to browse.
 const onDemand = ['/assets/game.js', '/games', ...icons.map(({ src }) => src)];
-const worker = String.raw`const CACHE = 'kadrum-directory-shell-v5';
+const worker = String.raw`const CACHE = 'kadrum-directory-shell-v6';
 const SHELL = ${JSON.stringify(shell)};
 const ON_DEMAND = ${JSON.stringify(onDemand)};
 self.addEventListener('install', event => {
@@ -77,7 +78,7 @@ export async function pwaAssets(css: string) {
     assets.set(src, asset('image/png', await readFile(new URL(`./brand${src}`, import.meta.url))));
   }
   assets.set('/preview.jpg', asset('image/jpeg', await readFile(new URL('./brand/preview.jpg', import.meta.url))));
-  await Promise.all(stone.map(async (src) => {
+  await Promise.all([...stone, ...previous].map(async (src) => {
     const body = await readFile(new URL(`./brand/${src.slice('/assets/'.length)}`, import.meta.url));
     assets.set(src, asset('image/webp', body));
   }));

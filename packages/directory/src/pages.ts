@@ -51,9 +51,10 @@ function layout(title: string, body: string, options: Page = {}) {
 <link rel="preload" href="/assets/spectral.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="apple-touch-icon" href="/icon-192.png"><link rel="stylesheet" href="/assets/style.css"></head>
 <body><a class="skip" href="#main">Skip to content</a>
-<header><a class="brand" aria-label="Kadrum" href="/">${mark}${lettering}</a><nav aria-label="Main">${nav}</nav></header>
-<main id="main"><div class="top"><div class="heading">${options.heading ?? `<h1>${esc(title)}</h1>`}</div>
-<label class="search">${glyph('search')}<input type="search" aria-label="Search games" placeholder="Search games" autocomplete="off" aria-keyshortcuts="/"><kbd>/</kbd></label></div>
+<div class="wall" aria-hidden="true"><div class="torch"></div></div>
+<header><a class="brand" aria-label="Kadrum" href="/">${mark}${lettering}</a><nav aria-label="Main">${nav}</nav>
+<label class="search">${glyph('search')}<input type="search" aria-label="Search games" placeholder="Search games" autocomplete="off" aria-keyshortcuts="/"><kbd>/</kbd></label></header>
+<main id="main"><div class="heading">${options.heading ?? `<h1>${esc(title)}</h1>`}</div>
 <section id="results" hidden><h2>Search results</h2><div role="status">${state('Loading games.')}</div><ul class="grid"></ul></section>
 <div id="content">${body}</div></main><script type="module" src="/assets/client.js"></script>${options.player ? '<script type="module" src="/assets/game.js"></script>' : ''}</body></html>`;
 }
@@ -83,6 +84,10 @@ function card(item: Card, origin: string, searchable = false) {
   return `<li${search}><a class="card" data-creation="${esc(c.id)}" href="${esc(gameHref(c))}">${cover(item, origin)}<strong>${esc(c.name)}</strong>${warning(c)}</a></li>`;
 }
 
+// Two lengths of the same frieze meet as the first herd gives way to the next.
+const herd = '<div class="herd"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>';
+const crossing = `<div class="crossing" aria-hidden="true"><div class="procession">${herd}${herd}</div></div>`;
+
 function feature(item: Card, origin: string) {
   const c = item.creation;
   const href = esc(gameHref(c));
@@ -91,7 +96,7 @@ function feature(item: Card, origin: string) {
 <a class="feature-media" href="${href}" tabindex="-1" aria-hidden="true">${cover(item, origin, true)}</a>
 <div class="feature-body"><p class="label">Featured</p><h2 id="featured-title"><a href="${href}">${esc(c.name)}</a></h2>
 ${line ? `<p>${esc(line)}</p>` : ''}${warning(c)}
-<a class="button primary" href="${href}${c.kind === 'build' ? '#play' : ''}">${playIcon}Play</a></div></section>`;
+<a class="button primary" href="${href}${c.kind === 'build' ? '#play' : ''}">${playIcon}Play</a></div>${crossing}</section>`;
 }
 
 // Limit repeated cards even when every category has a large catalog.
@@ -126,7 +131,7 @@ export function homePage(cards: Card[], origin: string) {
     const list = shelves.get(k);
     if (list) body += row(list, `<h2><a href="/category/${k}">${glyph(k)}${labels[k]} ${glyph('arrow')}</a></h2>`);
   }
-  return layout('Store', body, { section: 'store' });
+  return layout('Store', body, { section: 'store', heading: '<h1 class="sr">Store</h1>' });
 }
 
 export function categoriesPage(cards: Card[]) {
@@ -145,7 +150,7 @@ export function listingPage(all: Card[], origin: string, category?: Category) {
 }
 
 export function libraryPage() {
-  return layout('Library', `<div id="library" aria-busy="true"><div role="status">${state('Loading games.')}</div><p hidden>Played on this device</p><ul class="grid"></ul></div>
+  return layout('Library', `<div id="library" aria-busy="true"><div role="status">${state('Loading games.')}<a class="button primary" href="/">Find a game</a></div><p hidden>Played on this device</p><ul class="grid"></ul></div>
 <noscript>Enable JavaScript to see games played on this device.</noscript>
 <section class="install"><h2>${glyph('install')}Install a game</h2><p>Choose <strong>Open as app</strong> on a game’s page. In the new tab, choose <strong>Install</strong> or <strong>Add to Home Screen</strong> from the browser’s menu if offered.</p></section>`, { section: 'library' });
 }
@@ -212,10 +217,10 @@ export function creationPage(c: Creation, origin: string, remixes: Creation[], s
     const url = `${origin}/${r.digest.replace(':', '-')}/${encodePath(r.entry ?? c.entry ?? 'index.html')}`;
     releases += `<tr><td>${esc(r.version)}</td><td>${date(r.at)}</td><td><a href="${esc(url)}" target="_blank" rel="noopener" title="${esc(r.digest)}"><span class="sr">Play build </span>${esc(r.digest.replace(/^sha256:/, '').slice(0, 8))}</a></td><td>${r.check.ok ? 'Pass' : 'Failed'}</td></tr>`;
   }
-  return layout(c.name, `<div class="game"><div>${cover({ creation: c, icon }, origin, true)}${gallery(c, shots)}</div>
+  return layout(c.name, `<div class="game"><div class="feature-media">${cover({ creation: c, icon }, origin, true)}</div>
 <section class="game-head"><div class="tags">${cats.map((k) => `<a class="tag" href="/category/${k}">${labels[k]}</a>`).join('')}</div><h1>${esc(c.name)}</h1>${c.description ? `<p class="game-desc">${esc(c.description)}</p>` : ''}${warning(c)}
-<div class="actions">${actions}</div><dl>${facts}</dl></section></div>
+<div class="actions">${actions}</div></section>${gallery(c, shots)}<dl>${facts}</dl></div>
 ${releases ? `<section class="releases"><h2>Releases</h2><table><thead><tr><th>Version</th><th>Date</th><th>Build</th><th>Check</th></tr></thead><tbody>${releases}</tbody></table></section>` : ''}
 ${address ? `<section class="address"><h2>Address</h2><a href="/api/names/${esc(address)}" title="Signed release history">${esc(address)}</a></section>` : ''}
-${hosted ? player(c, origin) : ''}`, { description: c.description, player: hosted, section: 'store', heading: `<a class="crumb" href="/">${glyph('back')}Store</a>` });
+${hosted ? player(c, origin) : ''}`, { description: c.description, player: hosted, section: 'store', heading: '' });
 }
