@@ -206,6 +206,9 @@ importers:
       '@kadrum/host':
         specifier: workspace:*
         version: link:../host
+      '@kadrum/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       playwright-core:
         specifier: '>=1.45'
         version: 1.66.0

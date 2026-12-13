@@ -18,7 +18,8 @@
     "template-3d"
   ],
   "dependencies": {
-    "@kadrum/host": "workspace:*"
+    "@kadrum/host": "workspace:*",
+    "@kadrum/sdk": "workspace:*"
   },
   "peerDependencies": {
     "playwright-core": ">=1.45"

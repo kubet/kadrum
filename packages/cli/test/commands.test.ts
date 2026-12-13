@@ -1,4 +1,4 @@
-import { check, create, gameNames, init, publishDirectory, serve, shots, validateManifest } from '@kadrum/cli';
+import { check, checkMaterialLibrary, create, gameNames, init, publishDirectory, serve, shots, validateManifest } from '@kadrum/cli';
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,6 +18,40 @@ afterEach(async () => {
 
 const bin = fileURLToPath(new URL('../dist/bin.js', import.meta.url));
 const cli = (...args: string[]) => spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8' });
+
+it('checks exported material tags and WebP headers without executing the game', async () => {
+  const dir = await folder();
+  await mkdir(join(dir, 'look'));
+  await writeFile(join(dir, 'index.html'), '<title>Paint</title>');
+  const path = join(dir, 'look/materials.json');
+  expect(await checkMaterialLibrary(dir)).toMatchObject([{ code: 'material.missing' }]);
+  await writeFile(path, '{');
+  const run = async () => (await check(dir, ['web'])).diagnostics.filter(d => d.code.startsWith('material.'));
+  expect(await run()).toMatchObject([{ code: 'material.parse', file: 'look/materials.json' }]);
+  const data = {
+    budgets: { texel: 64, bytes: 1024, total: 4096, hero: 32, sheet: 32, base: 32 },
+    ramps: { noon: ['#000000','#112233','#446677','#778899','#ffffff'] },
+    materials: { tile: { kind: 'hard', base: 'wall', ramp: 'biome', decals: 'ink',
+      texel: 64, wet: 0, spec: 1, grime: [], burns: false, breaks: false } },
+    kinds: { hard: {} }, bases: { wall: ['a.webp','b.webp','c.webp'] },
+    sheets: { ink: { file: 'ink.webp', marks: ['chalk'] } }, heroes: {},
+    surfaces: [{ file: 'town.js', object: 'sign', material: 'paint' }],
+  };
+  await writeFile(path, JSON.stringify(data));
+  const pixel = Buffer.from('UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==', 'base64');
+  for (const file of ['a.webp','b.webp','c.webp']) await writeFile(join(dir, file), pixel);
+  expect(await run()).toMatchObject([
+    { code: 'material.texture', file: 'ink.webp' },
+    { code: 'material.tag', file: 'town.js', evidence: 'sign', severity: 'error' },
+  ]);
+  data.surfaces[0]!.material = 'tile';
+  await writeFile(path, JSON.stringify(data));
+  await writeFile(join(dir, 'ink.webp'), pixel);
+  expect(await run()).toEqual([]);
+  await truncate(join(dir, 'ink.webp'), 24);
+  expect(await checkMaterialLibrary(dir)).toEqual(await run());
+  expect(await run()).toMatchObject([{ code: 'material.texture', file: 'ink.webp' }]);
+});
 
 it('shows only relevant options for command help, including both publishing forms', () => {
   const shotsHelp = cli('shots', '--help');

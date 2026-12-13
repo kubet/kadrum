@@ -9,6 +9,7 @@ const bundles = [
   { in: 'packages/sdk/src/index.ts', out: 'packages/sdk/dist/kadrum.min.js', budget: SDK_BUDGET },
   { in: 'packages/sdk/src/mechanics.ts', out: 'packages/sdk/dist/mechanics.min.js', budget: SDK_BUDGET },
   { in: 'packages/sdk/src/contacts.ts', out: 'packages/sdk/dist/contacts.min.js', budget: SDK_BUDGET },
+  { in: 'packages/sdk/src/materials.ts', out: 'packages/sdk/dist/materials.min.js', budget: SDK_BUDGET },
   { in: 'packages/sdk/src/touch.ts', out: 'packages/sdk/dist/touch.min.js', budget: SDK_BUDGET },
   { in: 'packages/host/src/index.ts', out: 'packages/host/dist/kadrum-host.min.js' },
   // Keep the executable a single module; the library still ships as individual modules.

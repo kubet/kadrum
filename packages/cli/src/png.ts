@@ -18,6 +18,29 @@ export function pngSize(head: Buffer): { width: number; height: number } | null 
   return { width: head.readUInt32BE(16), height: head.readUInt32BE(20) };
 }
 
+/** WebP canvas dimensions from the first 30 bytes. Never decode texture pixels during check. */
+export function webpSize(head: Buffer, bytes: number) {
+  if (head.length < 25 || imageType(head) !== 'webp' || head.readUInt32LE(4) + 8 !== bytes) return null;
+  const size = head.readUInt32LE(16);
+  if (20 + size + (size & 1) > bytes) return null;
+  switch (head.toString('latin1', 12, 16)) {
+    case 'VP8L': {
+      if (size < 5 || head[20] !== 0x2f) return null;
+      const bits = head.readUInt32LE(21);
+      if (bits >>> 29) return null;
+      return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
+    }
+    case 'VP8 ':
+      if (size < 10 || head.length < 30 || head.readUIntBE(23, 3) !== 0x9d012a) return null;
+      return { width: head.readUInt16LE(26) & 0x3fff, height: head.readUInt16LE(28) & 0x3fff };
+    case 'VP8X':
+      if (size !== 10 || head.length < 30 || bytes <= 30) return null;
+      return { width: head.readUIntLE(24, 3) + 1, height: head.readUIntLE(27, 3) + 1 };
+    default:
+      return null;
+  }
+}
+
 export interface Pixels {
   width: number;
   height: number;

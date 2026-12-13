@@ -6,6 +6,7 @@ const src = (p: string) => fileURLToPath(new URL(`./packages/${p}/src/index.ts`,
 export default defineConfig({
   resolve: {
     alias: {
+      '@kadrum/sdk/materials': fileURLToPath(new URL('./packages/sdk/src/materials.ts', import.meta.url)),
       '@kadrum/sdk': src('sdk'),
       '@kadrum/host': src('host'),
       '@kadrum/cli': src('cli'),

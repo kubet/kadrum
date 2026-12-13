@@ -1,9 +1,10 @@
+import { lintMaterials } from '@kadrum/sdk/materials';
 import { open, stat } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { ExportReader, formatBytes, listFiles } from './files.js';
 import { MANIFEST_FILE, validateManifest, type Manifest } from './manifest.js';
 import { budgetFailures, inventory, type Weight } from './offline.js';
-import { imageType, pngSize } from './png.js';
+import { imageType, pngSize, webpSize } from './png.js';
 import { getProfile, type Profile } from './profiles.js';
 import { checkPwaSources, precache, PwaScan } from './pwa.js';
 import { classify, extractRefs, hasImportMap, isBareSpecifier, isPackageName, type Ref, type RefKind } from './refs.js';
@@ -111,6 +112,8 @@ export async function check(dir: string, profileNames: string[] = ['kadrum']): P
     });
   }
   result.manifest = manifest;
+
+  if (byPath.has(MATERIALS_FILE)) await checkMaterials(reader, byPath, add);
 
   // Screenshots
   for (const screenshot of manifest?.screenshots ?? []) {
@@ -380,6 +383,60 @@ export function networkAtRuntime(external: string[], profiles: string[]): Diagno
     code: 'network.forbidden', severity: 'error', profile, message: `Requested ${url} at runtime.`,
     fix: 'Bundle the resource into the export, or drop this destination.',
   })));
+}
+
+const MATERIALS_FILE = 'look/materials.json';
+
+/** The same inventory check for authoring trees that aren't game exports. */
+export async function checkMaterialLibrary(dir: string): Promise<Diagnostic[]> {
+  const files = await listFiles(dir);
+  const byPath = new Map(files.map(f => [f.path, f.size]));
+  if (!byPath.has(MATERIALS_FILE))
+    return [{ code: 'material.missing', severity: 'error', file: MATERIALS_FILE, message: 'Missing material library.' }];
+  const findings: Diagnostic[] = [];
+  await checkMaterials(new ExportReader(dir), byPath, d => findings.push(d));
+  return findings;
+}
+
+async function checkMaterials(reader: ExportReader, byPath: Map<string, number>, add: (d: Diagnostic) => void) {
+  const text = await reader.text(MATERIALS_FILE);
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    add({ code: 'material.parse', severity: 'error', file: MATERIALS_FILE, message: `Invalid JSON: ${(e as Error).message}` });
+    return;
+  }
+
+  // Only open exact entries in listFiles' regular-file inventory, never resolve a path supplied by the library.
+  const assets: Record<string, { bytes: number; width: number; height: number }> = Object.create(null);
+  for (const path of materialPaths(data)) {
+    if (typeof path !== 'string' || !/\.webp$/i.test(path) || assets[path]) continue;
+    const bytes = byPath.get(path);
+    if (bytes === undefined) continue;
+    const size = webpSize(await readHead(join(reader.root, path), 30), bytes);
+    assets[path] = { bytes, width: size?.width ?? 0, height: size?.height ?? 0 };
+  }
+  for (const { code, message, file, object } of lintMaterials(data, assets)) {
+    add({ code, severity: 'error', file, evidence: object, message: `${object}: ${message}` });
+  }
+}
+
+function* materialPaths(data: unknown): Generator<unknown> {
+  if (!data || typeof data !== 'object') return;
+  const { bases, sheets, heroes, materials } = data as Record<string, unknown>;
+  const entries = (v: unknown): unknown[] => v && typeof v === 'object' && !Array.isArray(v) ? Object.values(v) : [];
+  for (const variants of entries(bases)) if (Array.isArray(variants)) yield* variants;
+  for (const sheet of entries(sheets)) if (sheet && typeof sheet === 'object' && 'file' in sheet) yield sheet.file;
+  yield* entries(heroes);
+  for (const mat of entries(materials)) {
+    if (!mat || typeof mat !== 'object' || !('edition' in mat)) continue;
+    const e = mat.edition;
+    if (e && typeof e === 'object') {
+      if ('map' in e) yield e.map;
+      if ('relief' in e) yield e.relief;
+    }
+  }
 }
 
 async function readHead(file: string, bytes: number): Promise<Buffer> {

@@ -9,6 +9,7 @@ Every finding: `{code, severity, message, file?, line?, evidence?, fix?, profile
 | `export.missing` | error | Path is not a directory |
 | `manifest.missing` | error (kadrum) / info | No `kadrum.json` |
 | `manifest.*` | error / warning | See manifest.md |
+| `material.*` | error | Optional `look/materials.json`: malformed data, unresolved surface, missing ramp or paint, duplicate room pass, out-of-range density or WebP over budget |
 | `entry.missing` | error | Entry HTML not in export (case mismatch named) |
 | `screenshot.missing` | error | A `screenshots` path is not in the export (case mismatch named) |
 | `screenshot.format` | error | A screenshot's content is not the format its extension names (PNG, JPEG, WebP) |
@@ -28,6 +29,10 @@ Every finding: `{code, severity, message, file?, line?, evidence?, fix?, profile
 | `pwa.groups`, `pwa.entry` | error | Invalid installation groups, missing controller or an entry dependency outside the small install |
 
 HTML attributes (quoted or not), CSS `url()`/`@import`, JS module specifiers and workers resolve against their own file; other JS string literals that look like asset paths are a heuristic (warning) and resolve against the document or the script. Paths built at runtime are invisible statically; `--run` covers them.
+
+For games using `@kadrum/sdk/materials`, export `kinds`, `materials`, `bases` (3 or 4 square WebPs per set), `ramps` (five sRGB hex stops), `sheets` (`file` and ordered `marks`), `heroes` (id → WebP path) and `surfaces` in `look/materials.json`. Paths are export-relative. `budgets` sets `texel` (px/m, ±30%), `base`, `sheet`, `hero` (maximum edge in pixels), `bytes` per image and `total` bytes. Authored `edition` map and relief use the hero limit.
+
+Each surface names its `file`, `object`, `material` and optionally `ramp`, `period` (base repeat in metres), `room`, `decal` (`sheet.mark`) or `hero`. Rooms sharing a base need distinct sets of marks or hero paints. `check` reads the exported inventory and image headers, not game code; call `lintMaterials` with live observations during development to catch missing tags before export.
 
 ## Runtime (`--run`, `--url`)
 

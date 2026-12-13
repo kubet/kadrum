@@ -16,6 +16,10 @@
       "types": "./dist/contacts.d.ts",
       "default": "./dist/contacts.js"
     },
+    "./materials": {
+      "types": "./dist/materials.d.ts",
+      "default": "./dist/materials.js"
+    },
     "./touch": {
       "types": "./dist/touch.d.ts",
       "default": "./dist/touch.js"
