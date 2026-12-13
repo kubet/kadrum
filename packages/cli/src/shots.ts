@@ -67,7 +67,7 @@ function controls(input: string): Control[] {
 }
 
 /** Drive startup animations and timers too, without letting slow rendering advance the clock. */
-async function begin(page: Page, gameUrl: string, host: string, timeout: number) {
+async function begin(page: Page, gameUrl: string, host: string, timeout: number, protocol: boolean) {
   await page.clock.install();
   await page.clock.pauseAt(Date.now() + 1000);
   // The host module must have created the timeline before we poll it. Its game
@@ -76,7 +76,9 @@ async function begin(page: Page, gameUrl: string, host: string, timeout: number)
   let loading = true;
   async function launch() {
     await page.waitForLoadState('load', { timeout });
-    const { hello, ready } = await waitForReady(page, timeout, Math.min(timeout, 1000));
+    // A declared game may still be loading its engine. Only use the short
+    // centre-click fallback probe for exports without a protocol version.
+    const { hello, ready } = await waitForReady(page, timeout, protocol ? timeout : Math.min(timeout, 1000));
     if (hello === null) {
       await page.mouse.click(viewport.width / 2, viewport.height / 2);
       return false;
@@ -138,7 +140,7 @@ export async function shots(dir: string, options: ShotsOptions = {}): Promise<Sh
   let stopped: string | undefined;
   const gameplayStart = await withGame({ dir, entry }, async (browser, gameUrl, host) => {
     const page = await browser.newPage({ viewport });
-    const started = await begin(page, gameUrl, host, timeoutMs);
+    const started = await begin(page, gameUrl, host, timeoutMs, !!source.manifest.kadrum);
     const game = page.mainFrame().childFrames()[0]!;
     const cdp = await page.context().newCDPSession(page);
     const previous: Pixels[] = [];

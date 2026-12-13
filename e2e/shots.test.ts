@@ -80,19 +80,28 @@ it('kadrum shots --at: WebP by default, one frame per requested moment, older nu
   await cp(fileURLToPath(new URL('../examples/canvas-game', import.meta.url)), dir, { recursive: true });
   // Compare the same static scene in both formats, not different scores and random blocks.
   await writeFile(join(dir, 'index.html'), `<!doctype html>
-    <style>body { background: #111; } body.play { background: radial-gradient(at 25% 25%, #fe9, #813 70%, #215); }</style>
+    <style>
+      html, body { height: 100%; margin: 0; background: #111; }
+      body.play { background: radial-gradient(at 25% 25%, #fe9, #813 70%, #215); }
+    </style>
     <script type="module">
       import { kadrum } from './kadrum.min.js';
-      const game = kadrum();
-      addEventListener('pointerdown', () => {
-        document.body.classList.add('play');
-        game.gameplayStart();
-      }, { once: true });
-      game.ready();
+      // Simulate an engine finishing after the short non-SDK probe. Use game
+      // time so the test doesn't depend on a particular machine being busy.
+      setTimeout(() => {
+        const game = kadrum();
+        addEventListener('pointerdown', () => {
+          document.body.classList.add('play');
+          game.gameplayStart();
+        }, { once: true });
+        game.ready();
+      }, 1100);
     </script><body>`);
   const png = await shots(dir, { format: 'png', count: 1, spanMs: 100 });
   expect(png.gameplayStart).toBe(true);
-  const pngBytes = (await readFile(join(dir, png.files[0]!))).length;
+  const reference = await readFile(join(dir, png.files[0]!));
+  const { rgba, width } = decodePng(reference);
+  expect(rgba[(180 * width + 320) * 4]).toBeGreaterThan(240); // lit centre, not the loading screen
   await writeFile(join(dir, 'screenshots/6.png'), 'unlisted artwork');
   const r = await shots(dir, { at: [500, 1500] });
   expect(r.gameplayStart).toBe(true);
@@ -100,7 +109,7 @@ it('kadrum shots --at: WebP by default, one frame per requested moment, older nu
   for (const file of r.files) {
     const webp = await readFile(join(dir, file));
     expect([webp.toString('latin1', 0, 4), webp.toString('latin1', 8, 12)]).toEqual(['RIFF', 'WEBP']);
-    expect(webp.length).toBeLessThan(pngBytes / 2);
+    expect(webp.length).toBeLessThan(reference.length / 2);
   }
   await expect(readFile(join(dir, 'screenshots/1.png'))).rejects.toThrow();
   expect(await readFile(join(dir, 'screenshots/6.png'), 'utf8')).toBe('unlisted artwork');
