@@ -4,6 +4,8 @@ Run `kadrum check <export> --profile kadrum,pwa --run --play --json`. Start with
 
 `kadrum report <export> --run --play` compares the static checks for every profile. Read **Unresolved** for runtime failures too. A game that needs network access can pass `kadrum` but fail `gamesnacks`.
 
+If an animated export runs smoothly in a normal window but capture or startup stalls in the headless shell, try `KADRUM_BROWSER=chrome kadrum check <export> --run --play` with installed Chrome. `KADRUM_BROWSER=chromium` selects the full Chromium channel. Use the same selection for `shots`, `report` and custom icon rendering to compare like with like. Unset the variable to restore automatic selection.
+
 | Code | Usual cause | Fix at the source, not in the export |
 |---|---|---|
 | `entry.missing` | Wrong export folder, or `entry` doesn't match | Point to the folder the build writes; correct `entry` |

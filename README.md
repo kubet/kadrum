@@ -45,6 +45,8 @@ KADRUM_EVAL_AGENT="<agent command>" node eval/run.mjs --only runner   # agent ev
 
 `kadrum` from a checkout: `node packages/cli/dist/bin.js`, or `pnpm link --global` in `packages/cli`. `--run` needs Chromium: `npx playwright-core install chromium`, or an installed Chrome.
 
+For browser comparisons or slow headless rendering, set `KADRUM_BROWSER=chrome` (installed Chrome) or `KADRUM_BROWSER=chromium` (full Chromium). An explicit channel never falls back to another browser. Leave it unset for automatic selection.
+
 Run a directory:
 
 ```sh

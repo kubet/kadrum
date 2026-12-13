@@ -55,6 +55,19 @@ it('prints a short usage error and exits before touching files or publishing', (
   }
 });
 
+it('explains an unsupported browser selection without replacing an existing cover', async () => {
+  const dir = await folder();
+  const listing = '{"id":"demo","entry":"index.html","screenshots":["cover.png"]}';
+  await writeFile(join(dir, 'kadrum.json'), listing);
+  await writeFile(join(dir, 'index.html'), '<title>Demo</title>');
+  const result = spawnSync(process.execPath, [bin, 'shots', dir, '--at', '0'], {
+    encoding: 'utf8', env: { ...process.env, KADRUM_BROWSER: 'unknown' },
+  });
+  expect(result.status).toBe(2);
+  expect(result.stderr).toMatch(/KADRUM_BROWSER.*chrome.*chromium/);
+  expect(await readFile(join(dir, 'kadrum.json'), 'utf8')).toBe(listing);
+});
+
 it('keeps the full JSON diagnostics when the export cannot be launched', async () => {
   const dir = await folder();
   const r = cli('check', dir, '--run', '--json');
