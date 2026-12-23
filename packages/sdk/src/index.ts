@@ -114,7 +114,78 @@ export function windowTransport(): GameTransport | null {
   };
 }
 
+// Host-bridged standard W3C Gamepad fallback for Android TV WebViews & cross-origin iframes
+// where navigator.getGamepads() may stay empty or drop HID hat/stick events.
+let padBridgeInstalled = false;
+function installPadBridge() {
+  if (padBridgeInstalled || typeof window === 'undefined' || window.parent === window || typeof navigator === 'undefined') return;
+  padBridgeInstalled = true;
+  const axes = [0, 0, 0, 0];
+  const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
+  const virtualPad = {
+    id: 'Kadrum Controller (STANDARD GAMEPAD)',
+    index: 0,
+    connected: true,
+    mapping: 'standard' as GamepadMappingType,
+    axes,
+    buttons,
+    timestamp: 0,
+    hapticActuators: [],
+  } as unknown as Gamepad;
+  let lastInputAt = 0;
+  let hasBridged = false;
+
+  addEventListener('message', (e: MessageEvent) => {
+    if (e.source !== window.parent) return;
+    const d = e.data as { kadrum?: number; type?: string; axes?: number[]; mask?: number } | null;
+    if (!d || d.kadrum !== PROTOCOL || d.type !== 'pad') return;
+    hasBridged = true;
+    const a = Array.isArray(d.axes) ? d.axes : [];
+    const mask = typeof d.mask === 'number' ? d.mask : 0;
+    let active = mask !== 0;
+    for (let i = 0; i < 4; i++) {
+      const v = typeof a[i] === 'number' && Number.isFinite(a[i]) ? Math.max(-1, Math.min(1, a[i]!)) : 0;
+      axes[i] = v;
+      if (Math.abs(v) > 0.12) active = true;
+    }
+    for (let i = 0; i < 17; i++) {
+      const on = ((mask >>> i) & 1) === 1;
+      const b = buttons[i]!;
+      b.pressed = on;
+      b.touched = on;
+      b.value = on ? 1 : 0;
+    }
+    (virtualPad as { timestamp: number }).timestamp = performance.now();
+    if (active) lastInputAt = performance.now();
+  });
+
+  const orig = typeof navigator.getGamepads === 'function' ? navigator.getGamepads.bind(navigator) : null;
+  try {
+    Object.defineProperty(navigator, 'getGamepads', {
+      configurable: true,
+      value() {
+        let nativePads: (Gamepad | null)[] = [];
+        try { nativePads = orig ? Array.from(orig()) : []; } catch { nativePads = []; }
+        if (!hasBridged) return nativePads;
+        const nativeActive = nativePads.some((p) =>
+          p?.connected && (
+            p.buttons?.some((b) => b?.pressed || b?.value > 0.15) ||
+            p.axes?.some((v) => Math.abs(v || 0) > 0.18)
+          ),
+        );
+        if (nativeActive) return nativePads;
+        const hasNative = nativePads.some((p) => p?.connected);
+        if (!hasNative || performance.now() - lastInputAt < 8000) {
+          return [virtualPad, null, null, null];
+        }
+        return nativePads;
+      },
+    });
+  } catch { /* Read-only navigator in locked environments */ }
+}
+
 export function kadrum({ required = [], optional = [], transport = windowTransport(), id, attachTimeoutMs = 1000 }: Options = {}): Kadrum {
+  installPadBridge();
   const listeners = new Map<EventName, Set<Listener>>();
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   let host: Host | null = null;

@@ -55,9 +55,15 @@ if (stage && button && player) {
     player.animate([{ opacity: 0 }, { opacity: 0, offset: .5 }, { opacity: 1, offset: .65 }, { opacity: 1 }], timing);
     opening.oncancel = () => rim.cancel();
   };
+  const setNativePlaying = (on: boolean) => {
+    try {
+      (window as unknown as { KadrumNative?: { setPlaying?: (v: boolean) => void } }).KadrumNative?.setPlaying?.(on);
+    } catch { /* Non-APK browser */ }
+  };
   const launch = () => {
     if (player.open) return;
     player.showModal();
+    setNativePlaying(true);
     enter();
     loading.hidden = false;
     track(id, 'launch', build);
@@ -89,6 +95,14 @@ if (stage && button && player) {
         if (e.stage === 'complete') track(id, 'complete', build);
       },
     });
+    const postPad = (axes: number[], mask: number) => {
+      try {
+        session.iframe.contentWindow?.postMessage({ kadrum: 1, type: 'pad', axes, mask }, '*');
+      } catch { /* Detached */ }
+    };
+    const hostWin = window as unknown as { __kadrumHostPad?: (axes: number[], mask: number) => void };
+    hostWin.__kadrumHostPad = postPad;
+
     session.iframe.addEventListener('load', () => {
       loading.hidden = true;
       session.iframe.focus();
@@ -99,11 +113,44 @@ if (stage && button && player) {
     const { signal } = controller;
     addEventListener('blur', () => { if (!document.hasFocus()) session.control('pause'); }, { signal });
     addEventListener('focus', () => session.control('resume'), { signal });
+    addEventListener('pagehide', () => setNativePlaying(false), { signal });
     // Couch TV / Gamepad exit: hold Select+Start (buttons 8+9) for 0.55s, press Guide (16), or TV Back key.
     addEventListener('keydown', (e) => {
       if (e.key === 'BrowserBack' || e.key === 'GoBack') { e.preventDefault(); history.back(); }
     }, { signal });
     let exitHold = 0;
+    let lastMask = -1;
+    let lastAxisKey = '';
+    let padRaf = 0;
+    const forwardBrowserPad = () => {
+      if (!player.open) return;
+      try {
+        for (const gp of navigator.getGamepads?.() ?? []) {
+          if (!gp?.connected) continue;
+          let mask = 0;
+          for (let i = 0; i < 17; i++) if (gp.buttons[i]?.pressed) mask |= (1 << i);
+          // Normalize Android HID hat axes (6,7) into standard D-pad bits (12..15)
+          const hx = gp.axes[6] || 0, hy = gp.axes[7] || 0;
+          if (hy < -0.5) mask |= (1 << 12);
+          if (hy > 0.5) mask |= (1 << 13);
+          if (hx < -0.5) mask |= (1 << 14);
+          if (hx > 0.5) mask |= (1 << 15);
+          const a0 = Math.abs(gp.axes[0] || 0) > 0.12 ? Math.round(gp.axes[0]! * 100) / 100 : 0;
+          const a1 = Math.abs(gp.axes[1] || 0) > 0.12 ? Math.round(gp.axes[1]! * 100) / 100 : 0;
+          const a2 = Math.abs(gp.axes[2] || 0) > 0.12 ? Math.round(gp.axes[2]! * 100) / 100 : 0;
+          const a3 = Math.abs(gp.axes[3] || 0) > 0.12 ? Math.round(gp.axes[3]! * 100) / 100 : 0;
+          const axisKey = `${a0},${a1},${a2},${a3}`;
+          if (mask !== lastMask || axisKey !== lastAxisKey) {
+            lastMask = mask;
+            lastAxisKey = axisKey;
+            postPad([a0, a1, a2, a3], mask);
+          }
+          break;
+        }
+      } catch { /* Ignore */ }
+      padRaf = requestAnimationFrame(forwardBrowserPad);
+    };
+    padRaf = requestAnimationFrame(forwardBrowserPad);
     const exitPoll = setInterval(() => {
       try {
         for (const gp of navigator.getGamepads?.() ?? []) {
@@ -120,6 +167,9 @@ if (stage && button && player) {
       } catch { /* Ignore */ }
     }, 100);
     player.addEventListener('close', () => {
+      setNativePlaying(false);
+      if (hostWin.__kadrumHostPad === postPad) delete hostWin.__kadrumHostPad;
+      cancelAnimationFrame(padRaf);
       for (const animation of player.getAnimations()) animation.cancel();
       if (document.fullscreenElement) void document.exitFullscreen();
       clearInterval(exitPoll);

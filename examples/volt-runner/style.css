@@ -20,8 +20,8 @@ body {
   -webkit-touch-callout: none;
 }
 
-button { font: inherit; color: inherit; cursor: pointer; }
-button:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
+button { font: inherit; color: inherit; cursor: pointer; transition: transform .12s ease, box-shadow .12s ease; }
+button:focus { outline: none; transform: translate(-2px, -2px) scale(1.04); box-shadow: 5px 5px 0 var(--red) !important; }
 [hidden] { display: none !important; }
 
 .stage {

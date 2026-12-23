@@ -13,9 +13,11 @@ const font = '/assets/spectral.woff2';
 const shell = ['/', '/assets/style.css', '/assets/client.js', font, ...stone, '/manifest.webmanifest', '/icon.svg'];
 // Don't download the large install icons or the player just to browse.
 const onDemand = ['/assets/game.js', '/games', ...scenes, ...icons.map(({ src }) => src)];
-const worker = String.raw`const CACHE = 'kadrum-directory-shell-v10';
+const worker = String.raw`const CACHE = 'kadrum-directory-shell-v12';
+const MEDIA = 'kadrum-directory-media-v1';
 const SHELL = ${JSON.stringify(shell)};
 const ON_DEMAND = ${JSON.stringify(onDemand)};
+const STATIC = new Set([...SHELL, ...ON_DEMAND].filter(p => p.startsWith('/assets/') || p.startsWith('/icon') || p === '/manifest.webmanifest'));
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -27,30 +29,63 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (!SHELL.includes(url.pathname) && !ON_DEMAND.includes(url.pathname) &&
-      !(request.mode === 'navigate' && /^\/(c\/|category\/|library$|categories$|make$)/.test(url.pathname))) return;
-  event.respondWith((async () => {
-    let response;
-    try {
-      response = await fetch(request);
-    } catch {
-      // A failed navigation request is not proof of disconnection. On a cold
-      // visit there is no cached page, so try a fresh same-origin document GET.
-      if (request.mode === 'navigate' && navigator.onLine && !request.signal.aborted) {
-        response = await fetch(url.href, { mode: 'same-origin', cache: 'reload' }).catch(() => undefined);
+  if (request.method !== 'GET') return;
+
+  // Immutable content-addressed game artwork/screenshots (play.kadrum.dev/sha256-*) -> Cache-First forever!
+  if (url.origin !== self.location.origin) {
+    if (request.destination === 'image' && /^\/sha256-[0-9a-f]{64}\//.test(url.pathname)) {
+      event.respondWith((async () => {
+        const cache = await caches.open(MEDIA).catch(() => null);
+        const hit = await cache?.match(request).catch(() => undefined);
+        if (hit) return hit;
+        const fresh = await fetch(request);
+        if (fresh.ok && cache) cache.put(request, fresh.clone()).catch(() => {});
+        return fresh;
+      })());
+    }
+    return;
+  }
+
+  // Static shell assets (CSS, JS, font, cavern art) -> Cache-First for instant APK boot; updated automatically via CACHE version bump.
+  if (STATIC.has(url.pathname)) {
+    event.respondWith((async () => {
+      const hit = await caches.match(url.pathname, { cacheName: CACHE }).catch(() => undefined);
+      if (hit) return hit;
+      const fresh = await fetch(request);
+      if (fresh.ok && fresh.type === 'basic') {
+        caches.open(CACHE).then(c => c.put(url.pathname, fresh.clone())).catch(() => {});
       }
+      return fresh;
+    })());
+    return;
+  }
+
+  const isDoc = url.pathname === '/' || url.pathname === '/games' ||
+    (request.mode === 'navigate' && /^\/(c\/|category\/|library$|categories$|make$|apk$)/.test(url.pathname));
+  if (!isDoc) return;
+
+  // Store pages -> Stale-While-Revalidate: serve cached HTML immediately, fetch fresh version in background so new games/updates appear automatically!
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE).catch(() => null);
+    const cached = await cache?.match(url.pathname).catch(() => undefined);
+    const refresh = (async () => {
+      try {
+        const res = await fetch(request);
+        if (res.ok && res.type === 'basic' && !res.redirected && cache) {
+          await cache.put(url.pathname, res.clone()).catch(() => {});
+        }
+        return res;
+      } catch {
+        return undefined;
+      }
+    })();
+    if (cached) {
+      event.waitUntil(refresh);
+      return cached;
     }
-    if (!response || response.status >= 500) {
-      const cached = await caches.match(url.pathname, { cacheName: CACHE }).catch(() => undefined);
-      if (cached || response) return cached || response;
-      return navigator.onLine ? Response.error() : new Response('This page is not available offline.', { status: 503 });
-    }
-    if (response.ok && response.type === 'basic' && !response.redirected) {
-      // Even a blocked or full cache must not hide a successful network response.
-      await caches.open(CACHE).then(cache => cache.put(url.pathname, response.clone())).catch(() => {});
-    }
-    return response;
+    const fresh = await refresh;
+    if (fresh) return fresh;
+    return navigator.onLine ? Response.error() : new Response('This page is not available offline.', { status: 503 });
   })());
 });`;
 

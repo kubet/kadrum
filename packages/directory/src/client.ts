@@ -516,15 +516,23 @@ if (library) {
     requestAnimationFrame(pollShellPad);
   }
   addEventListener('gamepadconnected', startPadLoop);
-  if (isApk || isTvUa) {
+  if (isTvUa) {
     startPadLoop();
     requestAnimationFrame(() => ensureSelection());
   } else {
+    if (isApk) startPadLoop();
     const padWake = setInterval(() => {
       if (padLoopRunning) { clearInterval(padWake); return; }
       try {
         if ([...(navigator.getGamepads?.() ?? [])].some((gp) => gp?.connected)) startPadLoop();
       } catch { /* Ignore */ }
     }, 350);
+  }
+
+  // Auto-start APK download when visiting /apk while keeping the guide page visible.
+  const autoDl = document.querySelector<HTMLAnchorElement>('a[data-auto-dl]');
+  if (autoDl && !isApk && !new URLSearchParams(location.search).has('noauto')) {
+    const href = autoDl.dataset.autoDl!;
+    setTimeout(() => { location.assign(href); }, 450);
   }
 }

@@ -24,6 +24,7 @@ export const CSS = `
   --rail:clamp(196px,15vw,224px);--left:calc(var(--rail) + env(safe-area-inset-left));
   font:16px/1.5 system-ui,sans-serif;color:var(--sand);background:#110e10;scroll-padding:18px
 }
+html{overflow-x:clip}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body,h1,h2,p,ul,figure,dl,dd{margin:0}
@@ -79,7 +80,7 @@ header{display:flex;justify-content:flex-end;align-items:center;height:calc(74px
 .icon-link:hover,.icon-link[aria-current]{color:var(--sun);border-color:var(--ochre);background:#2a1d15ee}
 .icon-link svg{width:19px;height:19px}
 .gh-link{width:40px;padding:0;justify-content:center}
-html.kadrum-app .apk-link{display:none}
+html.kadrum-app .apk-link,html.kadrum-app .install{display:none}
 .rail{
   position:fixed;inset:0 auto 0 0;width:var(--left);z-index:3;overflow-y:auto;
   padding:env(safe-area-inset-top) 14px max(16px,env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
@@ -266,7 +267,8 @@ a:hover .animal,a:focus-visible .animal{background:var(--sun)}
 .apk-badge{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;background:#261b15;border:1px solid #ffcf9544;color:var(--sun);font-size:13px;font-weight:620;letter-spacing:.06em;text-transform:uppercase}
 .apk-badge svg{width:18px;height:18px;color:var(--ochre)}
 .apk-lead{max-width:60ch;margin:18px auto 0;font-size:clamp(16px,1.4vw,19px);color:var(--sand)}
-.apk-cta{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:14px;margin:26px auto 0}
+.apk-cta{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:14px;margin:24px auto 0}
+.apk-auto{margin:12px auto 0;font-size:13.5px;color:var(--muted)}
 .apk-dl{padding:0 28px;min-height:54px;border-radius:999px;background:linear-gradient(180deg,#ffcf6e,#e59736);color:#201109;font:700 18px/1 var(--serif);box-shadow:0 4px 18px #ff8f2244}
 .apk-dl::after{display:none}
 .apk-dl:hover{color:#140a05;filter:brightness(1.1)}
@@ -349,11 +351,17 @@ body:has(.player[open]) .feature-media .cover::after{display:none}
   .categories svg{width:20px;height:20px}
 }
 @media(max-width:700px),(pointer:coarse) and (max-height:500px){
-  :root{--rail:0px;--gap:5vw;--bar:calc(64px + env(safe-area-inset-bottom));scroll-padding-bottom:calc(var(--bar) + 18px)}
-  header{justify-content:space-between;height:calc(72px + env(safe-area-inset-top))}
+  :root{--rail:0px;--gap:4.5vw;--bar:calc(64px + env(safe-area-inset-bottom));scroll-padding-bottom:calc(var(--bar) + 18px)}
+  header{justify-content:space-between;gap:8px;height:calc(64px + env(safe-area-inset-top))}
   .rail{display:contents}
-  .brand{height:auto;gap:7px;margin:0}
-  .search{width:min(42vw,260px);gap:6px}
+  .brand{height:auto;gap:6px;margin:0;flex:none}
+  .brand svg:first-child{width:28px;height:28px}
+  .brand svg+svg{width:70px}
+  .header-tools{gap:6px;min-width:0}
+  .search{width:min(38vw,170px);height:36px;gap:5px;font-size:14px}
+  .icon-link{height:34px;font-size:12px}
+  .gh-link,.apk-link{width:34px;padding:0;justify-content:center}
+  .apk-link span{display:none}
   nav{
     position:fixed;inset:auto 0 0;z-index:3;height:var(--bar);margin:0;display:flex;gap:4px;
     padding:0 max(8px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px,env(safe-area-inset-left));
@@ -365,6 +373,8 @@ body:has(.player[open]) .feature-media .cover::after{display:none}
   nav [aria-current]::after{inset:0 31% auto;width:auto;height:3px;clip-path:polygon(0 41%,76% 0,100% 44%,47% 100%,8% 87%)}
   main{padding-bottom:calc(var(--bar) + 42px)}
   .feature-body,.game-head{margin-top:-13vw}
+  .actions{flex-direction:column;gap:8px}
+  .app{position:static}
 }
 @media(max-width:640px){
   .wall{
@@ -452,58 +462,85 @@ body:has(.player[open]) .feature-media .cover::after{display:none}
   .trail .row-head{width:276px}.trail h2 a{font-size:34px}.trail .portal{width:88px}.trail strong{font-size:22px}
   .animal{width:186px}.categories .animal,.row .animal{margin-inline:calc(50% - 93px)}
 }
-/* TV / APK / Controller Console Mode: bottom dock like mobile, compact hero, bold console selection cursor */
-html.tv-ui{--rail:0px;--bar:calc(66px + env(safe-area-inset-bottom));scroll-padding-bottom:calc(var(--bar) + 28px)}
-html.tv-ui header{justify-content:space-between;height:calc(60px + env(safe-area-inset-top));max-width:1440px}
+/* TV / APK / Controller Console Mode: bottom dock, compact hero, organic torch-lit selection */
+html.tv-ui{--rail:0px;--bar:calc(64px + env(safe-area-inset-bottom));scroll-padding-bottom:calc(var(--bar) + 28px)}
+html.tv-ui header{justify-content:space-between;height:calc(54px + env(safe-area-inset-top));max-width:1440px}
 html.tv-ui .rail{display:contents}
 html.tv-ui .brand{height:auto;gap:8px;margin:0}
-html.tv-ui .brand svg:first-child{width:34px;height:34px}
-html.tv-ui .brand svg+svg{width:92px}
+html.tv-ui .brand svg:first-child{width:32px;height:32px}
+html.tv-ui .brand svg+svg{width:88px}
 html.tv-ui nav{
-  position:fixed;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);
-  z-index:6;margin:0;display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;
+  position:fixed;left:50%;bottom:max(10px,env(safe-area-inset-bottom));transform:translateX(-50%);
+  z-index:6;margin:0;display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;
   background:linear-gradient(180deg,#231914f2,#140f0df5);
   border:1.5px solid #ffcf9540;box-shadow:0 10px 34px #060403cc,inset 0 1px 0 #ffdfaa22;
   backdrop-filter:blur(10px)
 }
-html.tv-ui nav a{min-height:46px;padding:0 16px;border-radius:999px;font-size:15px;gap:8px;white-space:nowrap}
-html.tv-ui nav svg{width:20px;height:20px}
+html.tv-ui nav a{min-height:42px;padding:0 15px;border-radius:999px;font-size:14.5px;gap:8px;white-space:nowrap}
+html.tv-ui nav svg{width:19px;height:19px}
 html.tv-ui nav [aria-current]{background:#ffaa4026;color:var(--sun)}
 html.tv-ui nav [aria-current]::after{display:none}
 html.tv-ui main{max-width:1440px;padding-bottom:calc(var(--bar) + 46px)}
-html.tv-ui .feature-media{width:min(68%,680px,calc(31vh * 2.33));aspect-ratio:2.33;margin:-10px auto 0}
-html.tv-ui .feature-body,html.tv-ui .game-head{margin-top:max(-88px,-7vw)}
-html.tv-ui .feature h2,html.tv-ui .game-head h1{font-size:clamp(30px,3.6vw,54px);margin:2px 0 4px}
-html.tv-ui .feature h2+p,html.tv-ui .game-desc{font-size:clamp(13.5px,1.2vw,16.5px)}
-html.tv-ui .feature .primary,html.tv-ui .actions [data-launch]{width:78px;height:78px;margin-top:6px;font-size:15px}
-html.tv-ui .crossing{margin-top:-96px;padding-top:10px;opacity:.62}
-html.tv-ui .procession{min-height:84px}
-html.tv-ui .feature+.row{margin-top:4px}
+html.tv-ui .feature-media{width:min(60%,600px,calc(26vh * 2.33));aspect-ratio:2.33;margin:-12px auto 0}
+html.tv-ui .feature-body,html.tv-ui .game-head{margin-top:max(-72px,-6vw)}
+html.tv-ui .feature h2,html.tv-ui .game-head h1{font-size:clamp(28px,3.2vw,46px);margin:1px 0 3px}
+html.tv-ui .feature h2+p,html.tv-ui .game-desc{font-size:clamp(13px,1.15vw,15.5px);line-height:1.45}
+html.tv-ui .feature .primary,html.tv-ui .actions [data-launch]{width:70px;height:70px;margin-top:4px;font-size:14px}
+html.tv-ui .crossing{margin-top:-80px;padding-top:6px;opacity:.52}
+html.tv-ui .procession{min-height:66px}
+html.tv-ui .feature+.row{margin-top:0}
 html.tv-ui .feature+.row li:is(:first-child,:last-child){margin-top:0}
-html.tv-ui .row{max-width:1340px;margin-top:28px}
-html.tv-ui .row-head{margin-bottom:14px}
-html.tv-ui .grid{--columns:4;--gutter:20px;max-width:1340px;gap:22px var(--gutter)}
+html.tv-ui .row{max-width:1340px;margin-top:24px}
+html.tv-ui .row-head{margin-bottom:10px}
+html.tv-ui .grid{--columns:4;--gutter:20px;max-width:1340px;gap:20px var(--gutter)}
 html.tv-ui .feature+.row .grid{--columns:4;--gutter:20px;max-width:1340px}
-html.tv-ui .card strong{font-size:clamp(16px,1.5vw,22px)}
+html.tv-ui .card strong{font-size:clamp(15px,1.45vw,21px);margin-top:7px}
 @media(max-width:700px){
+  html.tv-ui header{height:calc(58px + env(safe-area-inset-top))}
+  html.tv-ui .brand svg:first-child{width:28px;height:28px}
+  html.tv-ui .brand svg+svg{width:70px}
   html.tv-ui nav{left:0;right:0;bottom:0;transform:none;border-radius:0;border-inline:0;border-bottom:0;padding:0 max(6px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(6px,env(safe-area-inset-left));height:var(--bar)}
   html.tv-ui nav a{flex:1;flex-direction:column;justify-content:center;gap:2px;padding:4px 2px;font-size:11.5px;min-height:0}
-  html.tv-ui .feature-media{width:100%;aspect-ratio:1.75;margin:0 auto}
+  html.tv-ui .feature-media{width:100%;aspect-ratio:1.72;margin:0 auto}
+  html.tv-ui .feature+.row{margin-top:24px}
   html.tv-ui .grid,html.tv-ui .feature+.row .grid{--columns:2;--gutter:12px}
 }
 
-/* True console cursor (replaces faint browser tab outlines) */
+/* Thoughtful organic console selection (zero boxy tab-focus rectangles) */
 html.pad-active :focus,html.pad-active :focus-visible{outline:none!important}
-.pad-selected{position:relative;z-index:4;transition:transform .14s cubic-bezier(.2,.8,.2,1),box-shadow .14s ease,filter .14s ease}
-a.card.pad-selected{transform:translateY(-6px) scale(1.09);border-radius:14px;padding:6px;margin:-6px;background:#251a13d8;box-shadow:0 0 0 3.5px #ffd275,0 14px 36px #ff96245e}
-a.card.pad-selected .portal{filter:brightness(1.16) drop-shadow(0 6px 14px #000000aa)}
-a.card.pad-selected strong{color:#fff4cc;text-shadow:0 2px 10px #ff9d2e88}
-.feature .primary.pad-selected,.actions [data-launch].pad-selected{transform:scale(1.18);filter:brightness(1.18) drop-shadow(0 0 24px #ffbe55) drop-shadow(0 0 8px #fff2cc)}
-nav a.pad-selected,.button:not(.primary).pad-selected,.apk-dl.pad-selected,.icon-link.pad-selected,.categories a.pad-selected,.gallery a.pad-selected,.tag.pad-selected,.app.pad-selected,.more.pad-selected,.crumb.pad-selected{
-  background:#ffaa4036!important;color:#fff8e6!important;border-radius:12px;
-  box-shadow:0 0 0 3px #ffd275,0 8px 22px #ff8c1a55;transform:scale(1.05)
+.pad-selected{position:relative;z-index:4;transition:transform .16s cubic-bezier(.2,.85,.25,1),filter .16s ease,color .16s ease}
+a.card.pad-selected{transform:translateY(-9px) scale(1.10)}
+a.card.pad-selected .portal{filter:brightness(1.14) drop-shadow(0 0 18px #ff962490) drop-shadow(0 16px 24px #060302dd)}
+a.card.pad-selected .portal::before{inset:-3.8%;background:linear-gradient(115deg,#fff6d1,#ffc458 28%,#ff8220 56%,#ffd776 84%,#fff7dc)}
+a.card.pad-selected .cover img{transform:scale(1.06)}
+a.card.pad-selected strong{color:#fff7dc;text-shadow:0 2px 12px #ff982499;position:relative}
+a.card.pad-selected strong::after{
+  content:'';display:block;width:46px;height:3px;margin:5px auto 0;
+  background:linear-gradient(90deg,transparent,#ffcf72 22%,#ff9b30 50%,#ffcf72 78%,transparent);
+  clip-path:polygon(0 45%,72% 0,100% 48%,44% 100%,10% 85%)
 }
-nav a.pad-selected,.apk-dl.pad-selected{border-radius:999px}
+.trail a.card.pad-selected{transform:translateX(8px) scale(1.06)}
+.trail a.card.pad-selected strong::after{margin:3px 0 0;width:36px}
+.feature .primary.pad-selected,.actions [data-launch].pad-selected{
+  transform:scale(1.18);filter:brightness(1.16) drop-shadow(0 0 22px #ffb84d) drop-shadow(0 0 8px #fff1c2)
+}
+.categories a.pad-selected{transform:translateY(-5px) scale(1.10);color:#fff7dc!important}
+.categories a.pad-selected .animal{background:linear-gradient(135deg,#fff5cc,#ffb648);filter:drop-shadow(0 0 18px #ff9624aa)}
+.categories a.pad-selected::after{
+  content:'';position:absolute;left:50%;bottom:-4px;transform:translateX(-50%);width:54px;height:3px;
+  background:linear-gradient(90deg,transparent,#ffd074,#ff9628,#ffd074,transparent)
+}
+nav a.pad-selected{
+  background:linear-gradient(180deg,#ffd47e,#e28c2d)!important;color:#1a0e07!important;
+  border-radius:999px;transform:scale(1.06);box-shadow:0 6px 20px #ff96245c
+}
+nav a.pad-selected svg{color:#1a0e07}
+.apk-dl.pad-selected{transform:translateY(-2px) scale(1.07);filter:brightness(1.12) drop-shadow(0 0 20px #ff9c2877)}
+.button:not(.primary).pad-selected,.icon-link.pad-selected,.app.pad-selected,.more.pad-selected,.crumb.pad-selected,.tag.pad-selected{
+  color:#fff8e6!important;background:#ffaa402e!important;border-radius:999px;padding-inline:16px;
+  transform:translateY(-2px) scale(1.06);box-shadow:0 8px 22px #ff8c1a45
+}
+.gallery a.pad-selected{transform:translateY(-5px) scale(1.10);filter:brightness(1.15) drop-shadow(0 0 18px #ff9e2c88)}
 .pad-hints{
   position:fixed;right:max(18px,env(safe-area-inset-right));bottom:max(20px,env(safe-area-inset-bottom));
   z-index:6;display:none;align-items:center;gap:12px;padding:7px 14px;border-radius:999px;

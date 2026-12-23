@@ -2,13 +2,20 @@ package dev.kadrum.app;
 
 import android.app.Activity;
 import android.app.UiModeManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -17,6 +24,7 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -24,13 +32,17 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 import android.widget.Toast;
+
+import java.util.Locale;
 
 public class MainActivity extends Activity {
     private static final String HOME_URL = BuildConfig.KADRUM_URL;
     private static final String HOME_HOST = Uri.parse(HOME_URL).getHost();
     private WebView webView;
     private FrameLayout root;
+    private View splash;
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
     private long lastBackPress = 0L;
@@ -39,6 +51,27 @@ public class MainActivity extends Activity {
     private boolean selectDown = false;
     private boolean startDown = false;
     private boolean isTv = false;
+    private volatile boolean playingGame = false;
+
+    // Live hardware gamepad state bridged into games (works even when Android WebView blocks cross-origin getGamepads)
+    private final float[] padAxes = new float[4];
+    private int padMask = 0;
+    private int lastSentMask = -1;
+    private String lastSentAxes = "";
+
+    private final class KadrumBridge {
+        @JavascriptInterface
+        public void setPlaying(boolean active) {
+            playingGame = active;
+            if (!active) {
+                resetPadState();
+            } else {
+                runOnUiThread(() -> {
+                    if (webView != null) webView.requestFocus();
+                });
+            }
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -76,7 +109,10 @@ public class MainActivity extends Activity {
         s.setBuiltInZoomControls(false);
         s.setDisplayZoomControls(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setUserAgentString(s.getUserAgentString() + (isTv ? " KadrumTV/1.1" : " KadrumAndroid/1.1"));
+        s.setCacheMode(isOnline() ? WebSettings.LOAD_DEFAULT : WebSettings.LOAD_CACHE_ELSE_NETWORK);
+        s.setUserAgentString(s.getUserAgentString() + (isTv ? " KadrumTV/1.2" : " KadrumAndroid/1.2"));
+
+        webView.addJavascriptInterface(new KadrumBridge(), "KadrumNative");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -93,7 +129,19 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                playingGame = url != null && url.contains("#play");
+                if (!playingGame) resetPadState();
+            }
+
+            @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                hideSplash();
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
+                hideSplash();
                 view.evaluateJavascript(
                     "document.documentElement.classList.add('kadrum-app','tv-ui');"
                         + (isTv ? "window.__kadrumNav&&window.__kadrumNav('init');" : ""),
@@ -104,6 +152,7 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) {
+                    hideSplash();
                     String html = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
                         + "<body style='margin:0;height:100vh;display:grid;place-items:center;background:#120e0b;color:#f3e7cf;font-family:sans-serif;text-align:center'>"
                         + "<div><h1 style='margin:0 0 12px;letter-spacing:.08em'>KADRUM</h1>"
@@ -146,8 +195,47 @@ public class MainActivity extends Activity {
         });
 
         root.addView(webView);
+
+        // Instant native splash overlay so launch feels immediate while cached store paints.
+        FrameLayout splashBox = new FrameLayout(this);
+        splashBox.setBackgroundColor(Color.parseColor("#120e0b"));
+        TextView brand = new TextView(this);
+        brand.setText("KADRUM");
+        brand.setTextColor(Color.parseColor("#ffcf72"));
+        brand.setTypeface(Typeface.SERIF, Typeface.BOLD);
+        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 34);
+        brand.setLetterSpacing(0.18f);
+        brand.setGravity(Gravity.CENTER);
+        splashBox.addView(brand, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+        splash = splashBox;
+        root.addView(splash, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
         webView.requestFocus();
         webView.loadUrl(initialUrl(getIntent()));
+    }
+
+    private void hideSplash() {
+        if (splash == null) return;
+        final View s = splash;
+        splash = null;
+        s.animate().alpha(0f).setDuration(180).withEndAction(() -> root.removeView(s)).start();
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean isOnline() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            NetworkInfo info = cm != null ? cm.getActiveNetworkInfo() : null;
+            return info != null && info.isConnected();
+        } catch (Exception ignored) {
+            return true;
+        }
     }
 
     @Override
@@ -175,8 +263,53 @@ public class MainActivity extends Activity {
     }
 
     private boolean isPlayingGame() {
+        if (playingGame) return true;
         String url = webView != null ? webView.getUrl() : null;
         return url != null && url.contains("#play");
+    }
+
+    private void resetPadState() {
+        padAxes[0] = padAxes[1] = padAxes[2] = padAxes[3] = 0f;
+        padMask = 0;
+        lastSentMask = -1;
+        lastSentAxes = "";
+    }
+
+    private void pushPadState() {
+        if (webView == null) return;
+        String ax = String.format(Locale.US, "[%.2f,%.2f,%.2f,%.2f]", padAxes[0], padAxes[1], padAxes[2], padAxes[3]);
+        if (padMask == lastSentMask && ax.equals(lastSentAxes)) return;
+        lastSentMask = padMask;
+        lastSentAxes = ax;
+        webView.evaluateJavascript("window.__kadrumHostPad&&window.__kadrumHostPad(" + ax + "," + padMask + ")", null);
+    }
+
+    private static float dz(float v) {
+        return Math.abs(v) > 0.12f ? Math.max(-1f, Math.min(1f, v)) : 0f;
+    }
+
+    private static int keyToPadBit(int code) {
+        switch (code) {
+            case KeyEvent.KEYCODE_BUTTON_A:
+            case KeyEvent.KEYCODE_DPAD_CENTER: return 0;
+            case KeyEvent.KEYCODE_BUTTON_B: return 1;
+            case KeyEvent.KEYCODE_BUTTON_X: return 2;
+            case KeyEvent.KEYCODE_BUTTON_Y: return 3;
+            case KeyEvent.KEYCODE_BUTTON_L1: return 4;
+            case KeyEvent.KEYCODE_BUTTON_R1: return 5;
+            case KeyEvent.KEYCODE_BUTTON_L2: return 6;
+            case KeyEvent.KEYCODE_BUTTON_R2: return 7;
+            case KeyEvent.KEYCODE_BUTTON_SELECT: return 8;
+            case KeyEvent.KEYCODE_BUTTON_START: return 9;
+            case KeyEvent.KEYCODE_BUTTON_THUMBL: return 10;
+            case KeyEvent.KEYCODE_BUTTON_THUMBR: return 11;
+            case KeyEvent.KEYCODE_DPAD_UP: return 12;
+            case KeyEvent.KEYCODE_DPAD_DOWN: return 13;
+            case KeyEvent.KEYCODE_DPAD_LEFT: return 14;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return 15;
+            case KeyEvent.KEYCODE_BUTTON_MODE: return 16;
+            default: return -1;
+        }
     }
 
     private void navJs(String cmd) {
@@ -195,43 +328,65 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        if (!isPlayingGame()
-            && customView == null
-            && (event.getSource() & InputDevice.SOURCE_JOYSTICK) != 0
+        if ((event.getSource() & InputDevice.SOURCE_JOYSTICK) != 0
             && event.getAction() == MotionEvent.ACTION_MOVE) {
             float ax = event.getAxisValue(MotionEvent.AXIS_X);
             float ay = event.getAxisValue(MotionEvent.AXIS_Y);
+            float rx = event.getAxisValue(MotionEvent.AXIS_Z);
+            if (Math.abs(rx) < 0.05f) rx = event.getAxisValue(MotionEvent.AXIS_RX);
+            float ry = event.getAxisValue(MotionEvent.AXIS_RZ);
+            if (Math.abs(ry) < 0.05f) ry = event.getAxisValue(MotionEvent.AXIS_RY);
             float hx = event.getAxisValue(MotionEvent.AXIS_HAT_X);
             float hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+            float lt = Math.max(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE));
+            float rt = Math.max(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS));
 
-            float x = Math.abs(hx) > 0.45f ? hx : (Math.abs(ax) > 0.45f ? ax : 0f);
-            float y = Math.abs(hy) > 0.45f ? hy : (Math.abs(ay) > 0.45f ? ay : 0f);
-
-            int dir = 0;
-            if (Math.abs(y) >= Math.abs(x) && Math.abs(y) > 0.45f) {
-                dir = y < 0 ? 1 : 2;
-            } else if (Math.abs(x) > 0.45f) {
-                dir = x < 0 ? 3 : 4;
+            if (isPlayingGame()) {
+                padAxes[0] = dz(ax);
+                padAxes[1] = dz(ay);
+                padAxes[2] = dz(rx);
+                padAxes[3] = dz(ry);
+                padMask = (padMask & ~((1 << 6) | (1 << 7) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15)));
+                if (lt > 0.35f) padMask |= (1 << 6);
+                if (rt > 0.35f) padMask |= (1 << 7);
+                if (hy < -0.5f) padMask |= (1 << 12);
+                if (hy > 0.5f) padMask |= (1 << 13);
+                if (hx < -0.5f) padMask |= (1 << 14);
+                if (hx > 0.5f) padMask |= (1 << 15);
+                pushPadState();
+                return super.dispatchGenericMotionEvent(event);
             }
 
-            if (dir == 0) {
-                lastStickDir = 0;
-                lastStickNavAt = 0L;
+            if (customView == null) {
+                float x = Math.abs(hx) > 0.45f ? hx : (Math.abs(ax) > 0.45f ? ax : 0f);
+                float y = Math.abs(hy) > 0.45f ? hy : (Math.abs(ay) > 0.45f ? ay : 0f);
+
+                int dir = 0;
+                if (Math.abs(y) >= Math.abs(x) && Math.abs(y) > 0.45f) {
+                    dir = y < 0 ? 1 : 2;
+                } else if (Math.abs(x) > 0.45f) {
+                    dir = x < 0 ? 3 : 4;
+                }
+
+                if (dir == 0) {
+                    lastStickDir = 0;
+                    lastStickNavAt = 0L;
+                    return true;
+                }
+
+                long now = SystemClock.uptimeMillis();
+                if (dir != lastStickDir || now - lastStickNavAt >= 180L) {
+                    lastStickDir = dir;
+                    lastStickNavAt = now;
+                    switch (dir) {
+                        case 1: navJs("up"); break;
+                        case 2: navJs("down"); break;
+                        case 3: navJs("left"); break;
+                        case 4: navJs("right"); break;
+                    }
+                }
                 return true;
             }
-
-            long now = SystemClock.uptimeMillis();
-            if (dir != lastStickDir || now - lastStickNavAt >= 180L) {
-                lastStickDir = dir;
-                lastStickNavAt = now;
-                switch (dir) {
-                    case 1: navJs("up"); break;
-                    case 2: navJs("down"); break;
-                    case 3: navJs("left"); break;
-                    case 4: navJs("right"); break;
-                }
-            }
-            return true;
         }
         return super.dispatchGenericMotionEvent(event);
     }
@@ -249,6 +404,8 @@ public class MainActivity extends Activity {
             if (code == KeyEvent.KEYCODE_BUTTON_MODE || (selectDown && startDown)) {
                 selectDown = false;
                 startDown = false;
+                playingGame = false;
+                resetPadState();
                 if (webView != null && webView.canGoBack()) {
                     webView.goBack();
                     return true;
@@ -256,14 +413,24 @@ public class MainActivity extends Activity {
             }
         }
 
-        // Inside a game: forward all controller buttons and sticks straight to the game iframe.
+        // Inside a game: bridge hardware controller buttons directly into the game AND forward standard events.
         if (playing) {
-            if (code == KeyEvent.KEYCODE_BUTTON_B || (code == KeyEvent.KEYCODE_BACK && isGamepadEvent(event))) {
+            int bit = keyToPadBit(code);
+            if (bit < 0 && code == KeyEvent.KEYCODE_ENTER && (isGamepadEvent(event) || isTv)) bit = 0;
+            if (bit >= 0) {
+                if (action == KeyEvent.ACTION_DOWN) padMask |= (1 << bit);
+                else if (action == KeyEvent.ACTION_UP) padMask &= ~(1 << bit);
+                pushPadState();
+                // Consume BUTTON_B so Android never synthesizes a hardware BACK press during gameplay.
+                if (code == KeyEvent.KEYCODE_BUTTON_B) return true;
                 return super.dispatchKeyEvent(event);
             }
             if (code == KeyEvent.KEYCODE_BACK) {
-                if (action == KeyEvent.ACTION_DOWN && webView != null && webView.canGoBack()) {
-                    webView.goBack();
+                if (isGamepadEvent(event)) return true;
+                if (action == KeyEvent.ACTION_DOWN) {
+                    playingGame = false;
+                    resetPadState();
+                    if (webView != null && webView.canGoBack()) webView.goBack();
                 }
                 return true;
             }

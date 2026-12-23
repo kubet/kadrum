@@ -166,8 +166,8 @@ const readBody = (req: IncomingMessage, limit = 1e6) =>
 const send = (res: ServerResponse, status: number, body: string | Buffer | object, type = 'application/json') =>
   res.writeHead(status, { 'content-type': type }).end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 
-function sendAsset(req: IncomingMessage, res: ServerResponse, { type, body, etag }: Asset) {
-  const headers = { 'cache-control': 'no-cache', etag, 'content-type': type };
+function sendAsset(req: IncomingMessage, res: ServerResponse, { type, body, etag }: Asset, cacheControl = 'no-cache') {
+  const headers = { 'cache-control': cacheControl, etag, 'content-type': type };
   const match = req.headers['if-none-match'];
   if (match === etag || match === '*' || match?.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag.slice(2))) {
     return res.writeHead(304, headers).end();
@@ -310,7 +310,10 @@ export async function startDirectory(options: DirectoryOptions) {
         }
       }
       const file = get && assets.get(path);
-      if (file) return sendAsset(req, res, file);
+      if (file) {
+        const cc = path === '/sw.js' ? 'no-cache' : 'public, max-age=300, stale-while-revalidate=86400';
+        return sendAsset(req, res, file, cc);
+      }
       if (get && (path === '/assets/client.js' || path === '/assets/game.js')) return send(res, 503, 'Directory client unavailable.', 'text/plain');
       if (get && path === '/api/creations') return send(res, 200, [...store.creations.values()]);
       const mm = path.match(/^\/api\/creations\/([^/]+)\/metrics$/);

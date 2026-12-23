@@ -173,12 +173,13 @@ export function apkPage(meta: ApkMeta) {
   const kb = meta.bytes ? `${Math.round(meta.bytes / 1024)} KB` : '~115 KB';
   const digest = meta.sha256 ? meta.sha256.slice(0, 12) : '';
   const download = meta.available
-    ? `<a class="button primary apk-dl" href="/kadrum.apk" download="kadrum.apk">${glyph('install')}Download kadrum.apk</a>`
+    ? `<a class="button primary apk-dl" href="/kadrum.apk" download="kadrum.apk" data-auto-dl="/kadrum.apk">${glyph('install')}Download kadrum.apk</a>`
     : `<p class="warning">APK build is not uploaded on this server yet.</p>`;
+  const autoNote = meta.available ? '<p class="apk-auto">Download starts automatically — use the button above if it didn’t begin.</p>' : '';
   const body = `<section class="apk-hero">
 <div class="apk-badge">${glyph('android')}<span>Android TV · Fire Stick · Phones</span></div>
 <p class="apk-lead">A tiny native Android launcher (${esc(kb)}) that loads every Kadrum game live from the web — zero bloated downloads, automatic game updates, full Bluetooth/USB controller and TV remote support.</p>
-<div class="apk-cta">${download}<a class="button" href="https://github.com/kubet/kadrum/tree/main/android" target="_blank" rel="noopener">${githubIcon}View source</a></div>
+<div class="apk-cta">${download}<a class="button" href="https://github.com/kubet/kadrum/tree/main/android" target="_blank" rel="noopener">${githubIcon}View source</a></div>${autoNote}
 <dl class="apk-specs">
   <dt>Package</dt><dd><code>dev.kadrum.app</code></dd>
   <dt>Compatibility</dt><dd>Android 7.0+ (API 24–34) · Google TV, Android TV, Fire TV Stick, Mi TV Stick, Nvidia Shield, phones &amp; tablets</dd>
