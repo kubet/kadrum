@@ -1,80 +1,92 @@
 # Kadrum
 
-Coding agents make browser games that run anywhere from one folder: on their own, embedded in any Kadrum host, and installed as an offline app.
+**Build static browser games that run anywhere from one folder** — standalone, embedded in a Kadrum store, installed as an offline PWA, or played from the couch on desktop, mobile, and Android TV with controllers.
 
-The test: **the same unchanged build runs standalone, inside Kadrum's host, inside a second host written only from the spec, and installed with the network off.**
+[**Play live at kadrum.dev**](https://kadrum.dev) · [**Android TV / Stick APK**](https://kadrum.dev/apk) · [**Spec**](spec/README.md)
 
-```sh
-kadrum new my-game                                        # playable, integrated, installable template
-kadrum shots my-game                                      # capture covers and update kadrum.json
-kadrum pwa my-game                                        # refresh the offline cache after edits
-kadrum check my-game --profile kadrum,pwa --run --play    # both hosts, gameplay, installability, offline
-kadrum publish my-game --directory https://kadrum.example # signed release: @<your-key>/my-game
-```
+[![Kadrum Store](docs/hero.jpg)](https://kadrum.dev)
 
-Install outside the export with `npm install -D @kadrum/cli playwright-core` and run `npx playwright-core install chromium` if Chrome is not installed. For a local install use `npx kadrum` in place of `kadrum`. `kadrum skill` prints the guide.
+---
 
-Kadrum hosts static games only: a release is a folder of files served as is, at `play.<directory>/<id>/` (latest) and `play.<directory>/sha256-<digest>/` (pinned). Nothing a creator uploads runs on the server; games with their own backend are listed by URL.
+## Playable Examples
 
-## Layout
+Every game below ships as a static export passing `kadrum check --profile kadrum,pwa --run --play` with keyboard, mouse, touch, and gamepad support:
 
-| Path | What |
-|---|---|
-| [`spec/`](spec) | Manifest, host protocol, signed names, sessions, metrics, check codes |
-| [`conformance/`](conformance) | Manifest and protocol fixtures, plus an independent host written from the spec |
-| [`packages/sdk`](packages/sdk) | `@kadrum/sdk`: game side. Standalone-first, 1.5 KiB gzip, no network |
-| [`packages/host`](packages/host) | `@kadrum/host`: embeds a game, grants capabilities, records the launch timeline |
-| [`packages/cli`](packages/cli) | `kadrum new / check / shots / pwa / publish / skill / serve / digest / report / inspect / init`, game template |
-| [`packages/sessions`](packages/sessions) | Session descriptors, renewable leases, fetch handler, `sessions` capability |
-| [`packages/directory`](packages/directory) | Directory: store pages (featured game, categories, game pages with screenshots and releases), signed publishing, builds by digest, funnel metrics, installable |
-| [`skills/kadrum`](skills/kadrum) | Agent skill: create, PWA, diagnose, publish; engine notes |
-| [`eval/`](eval) | Agents make games from one-paragraph briefs, with and without Kadrum; strict acceptance |
-| [`e2e/`](e2e) | Browser end-to-end tests |
-| [`examples/canvas-game`](examples/canvas-game) | Reference game, no build step |
-| [`examples/3d-game`](examples/3d-game) | Glide: 3D canyon flyer in raw WebGL2, installable PWA, no build step |
+| | Game | Stack & Highlights | Links |
+|---|---|---|---|
+| <img src="examples/bobsalt/public/screenshots/1.webp" width="140" alt="Bobsalt"> | **Bobsalt** | 3D sunlit island fishing · 13 species, Boiling Frenzies, shell tackle ledger | [Play](https://kadrum.dev/c/bobsalt) · [Source](examples/bobsalt) |
+| <img src="examples/sunskipper/public/screenshots/1.webp" width="140" alt="Sunskipper"> | **Sunskipper** | 3D endless seaplane gauntlet · 360° barrel rolls, Star hangar, deep-house groove | [Play](https://kadrum.dev/c/sunskipper) · [Source](examples/sunskipper) |
+| <img src="examples/afterglow-arcade/screenshots/1.webp" width="140" alt="Afterglow Arcade"> | **Afterglow Arcade** | Zero-build 2D monster-block breaker · boss waves, Teeth shop, procedural audio | [Play](https://kadrum.dev/c/afterglow-arcade) · [Source](examples/afterglow-arcade) |
+| <img src="examples/volt-runner/screenshots/1.webp" width="140" alt="Volt Runner"> | **Volt Runner** | Zero-build zine stickman sprinter · rail grinds, crate stomps, Amps gear | [Play](https://kadrum.dev/c/volt-runner) · [Source](examples/volt-runner) |
+| <img src="examples/rink-rivals/screenshots/1.webp" width="140" alt="Rink Rivals"> | **Rink Rivals** | Zero-build tabletop hockey · 5-rival circuit, 2P couch gamepad, Brass woodshop | [Play](https://kadrum.dev/c/rink-rivals) · [Source](examples/rink-rivals) |
 
-## Develop
+Minimal starter templates live in [`examples/canvas-game`](examples/canvas-game), [`examples/3d-game`](examples/3d-game), and [`examples/touch-game`](examples/touch-game).
+
+---
+
+## Quick Start
 
 ```sh
-pnpm install && pnpm build        # build fails if the SDK exceeds 10 KiB gzip
-pnpm test                         # unit + conformance (both hosts)
-pnpm e2e                          # browser tests: both hosts, standalone, directory, sessions, checker
-pnpm verify                       # all of the above + check the example
-KADRUM_EVAL_AGENT="<agent command>" node eval/run.mjs --only runner   # agent eval (eval/README.md)
+npm install -D @kadrum/cli playwright-core
+npx kadrum new my-game                                        # playable, installable template
+npx kadrum shots my-game                                      # capture covers & update kadrum.json
+npx kadrum pwa my-game                                        # generate icons, manifest & offline worker
+npx kadrum check my-game --profile kadrum,pwa --run --play    # verify both hosts, gameplay & offline load
+npx kadrum publish my-game --directory https://kadrum.dev     # signed release: @<key>/my-game
 ```
 
-`kadrum` from a checkout: `node packages/cli/dist/bin.js`, or `pnpm link --global` in `packages/cli`. `--run` needs Chromium: `npx playwright-core install chromium`, or an installed Chrome.
-
-For browser comparisons or slow headless rendering, set `KADRUM_BROWSER=chrome` (installed Chrome) or `KADRUM_BROWSER=chromium` (full Chromium). An explicit channel never falls back to another browser. Leave it unset for automatic selection.
-
-Run a directory:
-
-```sh
-kadrum-directory serve --host 0.0.0.0 --game-origin https://play.example.com   # directory :4000, games :4001
-KADRUM_ADMIN_TOKEN=... kadrum-directory serve                                  # curated: uploads need the token
-```
-
-Serve games from their own origin (a second hostname behind the proxy): same-origin games could script the directory.
-
-## In a game
+### In a game (`@kadrum/sdk`, 1.5 KiB gzip)
 
 ```js
 import { kadrum } from './kadrum.min.js';
+
 const k = kadrum({ id: 'my-game', optional: ['storage'] });
-k.ready();                       // input works
-k.gameplayStart();               // play began
+k.ready();
+k.gameplayStart();
 k.on('pause', pause);
-if ((await k.attached) && k.has('storage')) await k.call('storage', 'get', 'best');
+
+if ((await k.attached) && k.has('storage')) {
+  const best = await k.call('storage', 'get', 'best');
+}
 ```
 
-## Status
+The same unchanged folder runs standalone, inside `@kadrum/host`, inside an independent host built from the spec, and offline after install. Releases are static files served from an isolated game origin (`play.<host>/<id>/` for latest and `play.<host>/sha256-<digest>/` for pinned builds).
 
-| Piece | State |
+---
+
+## Architecture
+
+| Path | Role |
 |---|---|
-| Manifest + host protocol 1, conformance | Fixtures pass on two hosts, including session restarts and hostile input |
-| SDK + host | Startup overhead 4.7 ms p50 / 37.7 ms p95 ([spec](spec/README.md#budgets)) |
-| `kadrum new` + `pwa` profile | Template passes kadrum, pwa and gamesnacks profiles: ready and gameplay in both hosts, installable, offline start |
-| Directory | Store with categories, covers from pinned builds, signed names ([spec](spec/names.md)), uploads re-checked, public game origin |
-| Sessions | Registry with hashed owner tokens; the provider recovers lost leases; no gameplay transport |
-| Verse | `kadrum publish --verse` via the `verse` CLI, bound to the requested app name |
-| Agent eval | 6/6 new games accepted with and without Kadrum tools: the gate does not separate the arms yet ([results](eval/README.md#results)) |
+| [`packages/sdk`](packages/sdk) | `@kadrum/sdk` — standalone-first game runtime, input/rig mechanics, zero network |
+| [`packages/host`](packages/host) | `@kadrum/host` — iframe embedder, capability bridge, launch timeline |
+| [`packages/cli`](packages/cli) | `kadrum` CLI (`new`, `shots`, `pwa`, `check`, `publish`, `serve`, `inspect`) |
+| [`packages/directory`](packages/directory) | Store & static build server with TV/gamepad spatial navigation and `/apk` delivery |
+| [`packages/sessions`](packages/sessions) | Renewable session leases and HTTP handler for multiplayer discovery |
+| [`android/`](android) | Lightweight Android TV, Fire Stick & phone Leanback launcher pointing to Kadrum |
+| [`spec/`](spec) · [`conformance/`](conformance) | Protocol 1 spec, manifest schema, signed names, and dual-host conformance fixtures |
+| [`examples/`](examples) | Five full shipping games plus minimal 2D, 3D, and touch reference builds |
+
+---
+
+## Develop & Self-Host
+
+```sh
+pnpm install && pnpm build     # builds all packages & enforces the 10 KiB SDK gzip budget
+pnpm test                      # unit + dual-host conformance suite
+pnpm e2e                       # Playwright browser suite (hosts, standalone, directory, PWA)
+pnpm verify                    # build + test + e2e + example checks
+```
+
+Run your own directory (serve games from a separate origin):
+
+```sh
+kadrum-directory serve --host 0.0.0.0 --game-origin https://play.example.com
+KADRUM_ADMIN_TOKEN=... kadrum-directory serve   # require token for uploads
+```
+
+Build the lightweight Android TV / Stick APK (place at `<dataDir>/kadrum.apk` to serve at `/apk`):
+
+```sh
+KADRUM_URL=https://kadrum.dev/ ./android/build-apk.sh
+```

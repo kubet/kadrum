@@ -2,6 +2,22 @@
   "name": "kadrum",
   "private": true,
   "type": "module",
+  "description": "Static browser game platform, 1.5 KiB SDK, offline PWA tooling, and Android TV/controller store.",
+  "homepage": "https://kadrum.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kubet/kadrum.git"
+  },
+  "keywords": [
+    "browser-games",
+    "html5-games",
+    "webgl",
+    "pwa",
+    "gamepad",
+    "android-tv",
+    "game-sdk",
+    "static-web-apps"
+  ],
   "packageManager": "pnpm@12.29.0",
   "engines": {
     "node": ">=22.18"
