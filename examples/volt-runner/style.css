@@ -41,7 +41,7 @@ button:focus { outline: none; }
   color: var(--red);
   font-size: 14px;
 }
-#play.pad-sel, #play:focus-visible {
+.brief button.pad-sel:not(.perk), .brief button:focus-visible:not(.perk) {
   background: var(--ink) !important;
   color: var(--paper) !important;
   border: 4px solid var(--red) !important;
