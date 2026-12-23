@@ -25,6 +25,7 @@ body {
 button { font: inherit; color: inherit; cursor: pointer; touch-action: none; transition: transform .12s ease, box-shadow .12s ease; }
 button:focus { outline: none; transform: translate(-2px, -2px) scale(1.04); box-shadow: 5px 5px 0 var(--lime) !important; border-color: var(--lime) !important; }
 [hidden] { display: none !important; }
+html.tv-pad .steer { display: none !important; }
 
 .sheet {
   width: 100%;

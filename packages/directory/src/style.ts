@@ -509,6 +509,24 @@ html.tv-ui .row-head{margin-bottom:10px}
 html.tv-ui .grid{--columns:4;--gutter:20px;max-width:1340px;gap:20px var(--gutter)}
 html.tv-ui .feature+.row .grid{--columns:4;--gutter:20px;max-width:1340px}
 html.tv-ui .card strong{font-size:clamp(15px,1.45vw,21px);margin-top:7px}
+@media(min-width:701px) and (max-height:600px){
+  html.tv-ui header{height:44px}
+  html.tv-ui .brand svg:first-child{width:28px;height:28px}
+  html.tv-ui .brand svg+svg{width:76px}
+  html.tv-ui .feature-media{width:min(46%,440px,calc(24vh * 2.33));margin-top:-8px}
+  html.tv-ui .feature-body,html.tv-ui .game-head{margin-top:-48px}
+  html.tv-ui .feature h2,html.tv-ui .game-head h1{font-size:32px;margin:0 0 2px}
+  html.tv-ui .feature h2+p,html.tv-ui .game-desc{font-size:12.5px;line-height:1.35}
+  html.tv-ui .feature .primary,html.tv-ui .actions [data-launch]{width:56px;height:56px;margin-top:4px;font-size:12.5px}
+  html.tv-ui .feature .primary svg{width:16px;height:16px}
+  html.tv-ui .crossing{display:none}
+  html.tv-ui .feature+.row{margin-top:4px}
+  html.tv-ui .row-head{margin-bottom:6px}
+  html.tv-ui .row h2{font-size:22px}
+  html.tv-ui .card strong{font-size:14.5px;margin-top:4px}
+  html.tv-ui nav{bottom:8px;padding:4px 8px}
+  html.tv-ui nav a{min-height:36px;padding:0 12px;font-size:13px}
+}
 @media(max-width:700px){
   html.tv-ui header{height:calc(58px + env(safe-area-inset-top))}
   html.tv-ui .brand svg:first-child{width:28px;height:28px}

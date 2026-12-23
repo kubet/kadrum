@@ -134,6 +134,18 @@ function installPadBridge() {
   } as unknown as Gamepad;
   let lastInputAt = 0;
   let hasBridged = false;
+  let currentMask = 0;
+  let latchedMask = 0;
+
+  function syncButtons(effectiveMask: number) {
+    for (let i = 0; i < 17; i++) {
+      const on = ((effectiveMask >>> i) & 1) === 1;
+      const b = buttons[i]!;
+      b.pressed = on;
+      b.touched = on;
+      b.value = on ? 1 : 0;
+    }
+  }
 
   addEventListener('message', (e: MessageEvent) => {
     if (e.source !== window.parent) return;
@@ -143,19 +155,16 @@ function installPadBridge() {
     hasBridged = true;
     const a = Array.isArray(d.axes) ? d.axes : [];
     const mask = typeof d.mask === 'number' ? d.mask : 0;
-    let active = mask !== 0;
+    // Latch rising button edges so even 1ms taps are always seen on the next getGamepads() poll.
+    latchedMask |= (mask & ~currentMask);
+    currentMask = mask;
+    let active = mask !== 0 || latchedMask !== 0;
     for (let i = 0; i < 4; i++) {
       const v = typeof a[i] === 'number' && Number.isFinite(a[i]) ? Math.max(-1, Math.min(1, a[i]!)) : 0;
       axes[i] = v;
       if (Math.abs(v) > 0.12) active = true;
     }
-    for (let i = 0; i < 17; i++) {
-      const on = ((mask >>> i) & 1) === 1;
-      const b = buttons[i]!;
-      b.pressed = on;
-      b.touched = on;
-      b.value = on ? 1 : 0;
-    }
+    syncButtons(currentMask | latchedMask);
     (virtualPad as { timestamp: number }).timestamp = performance.now();
     if (active) lastInputAt = performance.now();
     if (first) {
@@ -169,11 +178,15 @@ function installPadBridge() {
       configurable: true,
       value() {
         if (hasBridged && performance.now() - lastInputAt < 15000) {
+          syncButtons(currentMask | latchedMask);
+          latchedMask = 0;
           return [virtualPad, null, null, null];
         }
         let nativePads: (Gamepad | null)[] = [];
         try { nativePads = orig ? Array.from(orig()) : []; } catch { nativePads = []; }
         if (hasBridged && !nativePads.some((p) => p?.connected)) {
+          syncButtons(currentMask | latchedMask);
+          latchedMask = 0;
           return [virtualPad, null, null, null];
         }
         return nativePads;

@@ -147,9 +147,13 @@ function moveMenuFocus(dir) {
   const next = cur < 0 ? (dir > 0 ? 0 : btns.length - 1) : (cur + dir + btns.length) % btns.length;
   btns[next].focus();
 }
+if (/KadrumTV|Android TV|GoogleTV|AFT[A-Z0-9]|SHIELD/i.test(navigator.userAgent)) {
+  document.documentElement.classList.add('tv-pad');
+}
 function pollPad(dt) {
   const p = firstPad();
   if (!p) { padX = 0; padPrev.clear(); return; }
+  if (!document.documentElement.classList.contains('tv-pad')) document.documentElement.classList.add('tv-pad');
   padCool = Math.max(0, padCool - dt);
   const ax = Math.abs(p.axes[0] || 0) > 0.16 ? p.axes[0] : 0;
   const ay = Math.abs(p.axes[1] || 0) > 0.45 ? p.axes[1] : 0;
