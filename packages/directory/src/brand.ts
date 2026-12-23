@@ -39,5 +39,7 @@ const symbols = {
   arrow: 'M4 12h16m-6-6 6 6-6 6', back: 'M20 12H4l6-6m-6 6 6 6',
   close: 'M6 6l12 12M6 18 18 6', fullscreen: 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
   open: 'M14 4h6v6m0-6L10 14M9 5H4v15h15v-5', install: 'M12 3v12l5-5m-5 5-5-5M4 16v4h16v-4',
+  android: 'M7 10a5 5 0 0 1 10 0v7a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1ZM8.5 5.5 7 3.5m8.5 2L17 3.5M4 11v5m16-5v5M9.5 18v3m5-3v3',
 };
+export const githubIcon = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.3-1.8-1.3-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg>';
 export const glyph = (name: keyof typeof symbols) => `<svg aria-hidden="true" viewBox="0 0 24 24" ${stroke} stroke-width="1.9"><path d="${symbols[name]}"/></svg>`;

@@ -1,11 +1,12 @@
 import { CATEGORIES, check, guarded, listen, MAX_CATEGORIES, MAX_DESCRIPTION, requestPath, sendFile, unpack, verifyRelease, type Category, type SignedRelease } from '@kadrum/cli';
 import { handler, Registry } from '@kadrum/sessions';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { buildArtwork } from './artwork.js';
 import { metrics } from './metrics.js';
-import { categoriesPage, creationPage, homePage, isCategory, libraryPage, listingPage, makePage, notFoundPage, type Card } from './pages.js';
+import { apkPage, categoriesPage, creationPage, homePage, isCategory, libraryPage, listingPage, makePage, notFoundPage, type Card } from './pages.js';
 import { asset, pwaAssets, type Asset } from './pwa.js';
 import { STAGES, Store, type Creation, type Event } from './store.js';
 import { CSS } from './style.js';
@@ -277,7 +278,18 @@ export async function startDirectory(options: DirectoryOptions) {
         const icon = await artwork(c);
         return send(res, 200, creationPage(c, gameOrigin, remixes, live, icon), html);
       }
-      if (get && (path === '/apk' || path === '/kadrum.apk')) {
+      if (get && path === '/apk') {
+        const apkPath = join(options.dataDir, 'kadrum.apk');
+        try {
+          const buf = await readFile(apkPath);
+          const sha256 = createHash('sha256').update(buf).digest('hex');
+          return send(res, 200, apkPage({ available: true, bytes: buf.length, sha256 }), html);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === 'ENOENT') return send(res, 200, apkPage({ available: false }), html);
+          throw err;
+        }
+      }
+      if (get && path === '/kadrum.apk') {
         const apkPath = join(options.dataDir, 'kadrum.apk');
         try {
           const info = await stat(apkPath);

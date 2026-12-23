@@ -1,5 +1,5 @@
 import { CATEGORIES, type Category } from '@kadrum/cli';
-import { glyph, lettering, mark, rock } from './brand.js';
+import { githubIcon, glyph, lettering, mark, rock } from './brand.js';
 import type { Creation } from './store.js';
 
 const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -25,7 +25,7 @@ const categoriesOf = (c: Creation) => (c.categories ?? []).filter(isCategory);
 const navigation = [
   ['store', '/', 'Store'], ['library', '/library', 'Library'], ['categories', '/categories', 'Categories'], ['make', '/make', 'Make a game'],
 ] as const;
-type Destination = typeof navigation[number][0];
+type Destination = typeof navigation[number][0] | 'apk';
 
 function state(message: string, icon = mark) {
   return `<div class="state">${icon}<p>${esc(message)}</p></div>`;
@@ -53,7 +53,9 @@ function layout(title: string, body: string, options: Page = {}) {
 <body><a class="skip" href="#main">Skip to content</a>
 <div class="wall" aria-hidden="true"><div class="torch"></div></div>
 <header><div class="rail"><a class="brand" aria-label="Kadrum" href="/">${mark}${lettering}</a><nav aria-label="Main">${nav}</nav></div>
-<div class="search"><label for="query">${glyph('search')}</label><input id="query" type="search" aria-label="Search games" placeholder="Search games" autocomplete="off" aria-keyshortcuts="/"><kbd>/</kbd><button type="button" aria-label="Clear search">${glyph('close')}</button></div></header>
+<div class="header-tools"><div class="search"><label for="query">${glyph('search')}</label><input id="query" type="search" aria-label="Search games" placeholder="Search games" autocomplete="off" aria-keyshortcuts="/"><kbd>/</kbd><button type="button" aria-label="Clear search">${glyph('close')}</button></div>
+<a class="icon-link apk-link" href="/apk"${options.section === 'apk' ? ' aria-current="page"' : ''} title="Android &amp; TV App" aria-label="Download Kadrum for Android and TV">${glyph('android')}<span>Android</span></a>
+<a class="icon-link gh-link" href="https://github.com/kubet/kadrum" target="_blank" rel="noopener" title="Kadrum on GitHub" aria-label="Kadrum on GitHub">${githubIcon}</a></div></header>
 <main id="main"><div class="heading">${options.heading ?? `<h1>${esc(title)}</h1>`}</div>
 <section id="results" hidden><h2>Search results</h2><div role="status">${state('Loading games.')}</div><ul class="grid"></ul></section>
 <div id="content">${body}</div></main><script type="module" src="/assets/client.js"></script>${options.player ? '<script type="module" src="/assets/game.js"></script>' : ''}</body></html>`;
@@ -159,6 +161,40 @@ export function libraryPage() {
   return layout('Library', `<div id="library" aria-busy="true"><div role="status">${state('Loading games.', '<div class="camp" aria-hidden="true"></div>')}<a class="button primary" href="/">Find a game ${glyph('arrow')}</a></div><p hidden>Played on this device</p><ul class="grid"></ul></div>
 <noscript>Enable JavaScript to see games played on this device.</noscript>
 <section class="install"><h2>${glyph('install')}Install a game</h2><p>Choose <strong>Open as app</strong> on a game’s page. In the new tab, choose <strong>Install</strong> or <strong>Add to Home Screen</strong> from the browser’s menu if offered. On Android TV, Fire Stick, or Android phones, grab the <a href="/apk">Kadrum Android app (.apk)</a>.</p></section>`, { section: 'library' });
+}
+
+export interface ApkMeta {
+  available: boolean;
+  bytes?: number;
+  sha256?: string;
+}
+
+export function apkPage(meta: ApkMeta) {
+  const kb = meta.bytes ? `${Math.round(meta.bytes / 1024)} KB` : '~115 KB';
+  const digest = meta.sha256 ? meta.sha256.slice(0, 12) : '';
+  const download = meta.available
+    ? `<a class="button primary apk-dl" href="/kadrum.apk" download="kadrum.apk">${glyph('install')}Download kadrum.apk</a>`
+    : `<p class="warning">APK build is not uploaded on this server yet.</p>`;
+  const body = `<section class="apk-hero">
+<div class="apk-badge">${glyph('android')}<span>Android TV · Fire Stick · Phones</span></div>
+<p class="apk-lead">A tiny native Android launcher (${esc(kb)}) that loads every Kadrum game live from the web — zero bloated downloads, automatic game updates, full Bluetooth/USB controller and TV remote support.</p>
+<div class="apk-cta">${download}<a class="button" href="https://github.com/kubet/kadrum/tree/main/android" target="_blank" rel="noopener">${githubIcon}View source</a></div>
+<dl class="apk-specs">
+  <dt>Package</dt><dd><code>dev.kadrum.app</code></dd>
+  <dt>Compatibility</dt><dd>Android 7.0+ (API 24–34) · Google TV, Android TV, Fire TV Stick, Mi TV Stick, Nvidia Shield, phones &amp; tablets</dd>
+  <dt>Size</dt><dd>${esc(kb)}${digest ? ` · SHA-256 <code>${esc(digest)}…</code>` : ''}</dd>
+  <dt>Controller</dt><dd>D-pad / Left Stick browse · <strong>A</strong> play · <strong>B</strong> back · <strong>LB/RB</strong> switch tabs · <strong>Select+Start</strong> exit game</dd>
+</dl>
+</section>
+<section class="apk-steps">
+  <article><h2>TV Stick Sideload</h2><p>Open the <strong>Downloader</strong> app on Fire TV or Android TV, enter <code>kadrum.dev/kadrum.apk</code>, and install. Kadrum appears on your TV home row with its own Leanback banner.</p></article>
+  <article><h2>Android Phone &amp; Tablet</h2><p>Tap <strong>Download kadrum.apk</strong> above, open the downloaded file, and allow installing unknown apps for your browser when prompted.</p></article>
+  <article><h2>Always Up to Date</h2><p>Games run live from <code>kadrum.dev</code> inside a hardware-accelerated WebGL shell with offline PWA caching, so new games and updates show up instantly.</p></article>
+</section>`;
+  return layout('Kadrum for Android & TV', body, {
+    section: 'apk',
+    description: 'Download the lightweight Kadrum APK for Android TV, Fire TV Stick, Google TV, and Android phones with full controller support.',
+  });
 }
 
 export function makePage() {

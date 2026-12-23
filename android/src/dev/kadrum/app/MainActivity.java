@@ -8,8 +8,10 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -32,6 +34,10 @@ public class MainActivity extends Activity {
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
     private long lastBackPress = 0L;
+    private long lastStickNavAt = 0L;
+    private int lastStickDir = 0; // 1=up, 2=down, 3=left, 4=right
+    private boolean selectDown = false;
+    private boolean startDown = false;
     private boolean isTv = false;
 
     @Override
@@ -70,7 +76,7 @@ public class MainActivity extends Activity {
         s.setBuiltInZoomControls(false);
         s.setDisplayZoomControls(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setUserAgentString(s.getUserAgentString() + (isTv ? " KadrumTV/1.0" : " KadrumAndroid/1.0"));
+        s.setUserAgentString(s.getUserAgentString() + (isTv ? " KadrumTV/1.1" : " KadrumAndroid/1.1"));
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -88,12 +94,11 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (isTv) {
-                    view.evaluateJavascript(
-                        "document.body&&document.body.classList.add('tv-nav')",
-                        null
-                    );
-                }
+                view.evaluateJavascript(
+                    "document.documentElement.classList.add('kadrum-app','tv-ui');"
+                        + (isTv ? "window.__kadrumNav&&window.__kadrumNav('init');" : ""),
+                    null
+                );
             }
 
             @Override
@@ -174,6 +179,11 @@ public class MainActivity extends Activity {
         return url != null && url.contains("#play");
     }
 
+    private void navJs(String cmd) {
+        if (webView == null) return;
+        webView.evaluateJavascript("window.__kadrumNav&&window.__kadrumNav('" + cmd + "')", null);
+    }
+
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
@@ -184,29 +194,113 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (!isPlayingGame()
+            && customView == null
+            && (event.getSource() & InputDevice.SOURCE_JOYSTICK) != 0
+            && event.getAction() == MotionEvent.ACTION_MOVE) {
+            float ax = event.getAxisValue(MotionEvent.AXIS_X);
+            float ay = event.getAxisValue(MotionEvent.AXIS_Y);
+            float hx = event.getAxisValue(MotionEvent.AXIS_HAT_X);
+            float hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+
+            float x = Math.abs(hx) > 0.45f ? hx : (Math.abs(ax) > 0.45f ? ax : 0f);
+            float y = Math.abs(hy) > 0.45f ? hy : (Math.abs(ay) > 0.45f ? ay : 0f);
+
+            int dir = 0;
+            if (Math.abs(y) >= Math.abs(x) && Math.abs(y) > 0.45f) {
+                dir = y < 0 ? 1 : 2;
+            } else if (Math.abs(x) > 0.45f) {
+                dir = x < 0 ? 3 : 4;
+            }
+
+            if (dir == 0) {
+                lastStickDir = 0;
+                lastStickNavAt = 0L;
+                return true;
+            }
+
+            long now = SystemClock.uptimeMillis();
+            if (dir != lastStickDir || now - lastStickNavAt >= 180L) {
+                lastStickDir = dir;
+                lastStickNavAt = now;
+                switch (dir) {
+                    case 1: navJs("up"); break;
+                    case 2: navJs("down"); break;
+                    case 3: navJs("left"); break;
+                    case 4: navJs("right"); break;
+                }
+            }
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
+        int action = event.getAction();
+        boolean playing = isPlayingGame();
 
-        // Map TV remote OK/Center directly to Enter so focused cards and buttons always trigger cleanly.
-        if (code == KeyEvent.KEYCODE_DPAD_CENTER) {
-            KeyEvent enter = new KeyEvent(
-                event.getDownTime(), event.getEventTime(), event.getAction(),
-                KeyEvent.KEYCODE_ENTER, event.getRepeatCount(), event.getMetaState(),
-                event.getDeviceId(), event.getScanCode(), event.getFlags(), event.getSource()
-            );
-            return super.dispatchKeyEvent(enter);
+        // Track Select + Start chord or Guide button so players can always exit a running game from the couch.
+        if (code == KeyEvent.KEYCODE_BUTTON_SELECT) selectDown = (action == KeyEvent.ACTION_DOWN);
+        if (code == KeyEvent.KEYCODE_BUTTON_START) startDown = (action == KeyEvent.ACTION_DOWN);
+        if (playing && action == KeyEvent.ACTION_DOWN) {
+            if (code == KeyEvent.KEYCODE_BUTTON_MODE || (selectDown && startDown)) {
+                selectDown = false;
+                startDown = false;
+                if (webView != null && webView.canGoBack()) {
+                    webView.goBack();
+                    return true;
+                }
+            }
         }
 
-        // Never let a gamepad B button accidentally trigger Android Back while inside a running game.
-        if (code == KeyEvent.KEYCODE_BUTTON_B && isPlayingGame()) {
+        // Inside a game: forward all controller buttons and sticks straight to the game iframe.
+        if (playing) {
+            if (code == KeyEvent.KEYCODE_BUTTON_B || (code == KeyEvent.KEYCODE_BACK && isGamepadEvent(event))) {
+                return super.dispatchKeyEvent(event);
+            }
+            if (code == KeyEvent.KEYCODE_BACK) {
+                if (action == KeyEvent.ACTION_DOWN && webView != null && webView.canGoBack()) {
+                    webView.goBack();
+                }
+                return true;
+            }
             return super.dispatchKeyEvent(event);
         }
 
-        if (code == KeyEvent.KEYCODE_BACK) {
-            if (isGamepadEvent(event) && isPlayingGame()) {
-                return super.dispatchKeyEvent(event);
+        // Outside a game (Kadrum Store / Library / Detail menus): drive the console selection cursor directly.
+        if (customView == null) {
+            String navCmd = null;
+            switch (code) {
+                case KeyEvent.KEYCODE_DPAD_UP: navCmd = "up"; break;
+                case KeyEvent.KEYCODE_DPAD_DOWN: navCmd = "down"; break;
+                case KeyEvent.KEYCODE_DPAD_LEFT: navCmd = "left"; break;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: navCmd = "right"; break;
+                case KeyEvent.KEYCODE_DPAD_CENTER:
+                case KeyEvent.KEYCODE_BUTTON_A: navCmd = "ok"; break;
+                case KeyEvent.KEYCODE_ENTER:
+                    if (isGamepadEvent(event) || isTv) navCmd = "ok";
+                    break;
+                case KeyEvent.KEYCODE_BUTTON_B: navCmd = "back"; break;
+                case KeyEvent.KEYCODE_BUTTON_L1: navCmd = "prevTab"; break;
+                case KeyEvent.KEYCODE_BUTTON_R1: navCmd = "nextTab"; break;
+                default: break;
             }
-            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (navCmd != null) {
+                if (action == KeyEvent.ACTION_DOWN) {
+                    boolean repeatable = "up".equals(navCmd) || "down".equals(navCmd) || "left".equals(navCmd) || "right".equals(navCmd);
+                    if (repeatable || event.getRepeatCount() == 0) {
+                        navJs(navCmd);
+                    }
+                }
+                return true;
+            }
+        }
+
+        if (code == KeyEvent.KEYCODE_BACK) {
+            if (action == KeyEvent.ACTION_DOWN) {
                 if (customView != null && customViewCallback != null) {
                     customViewCallback.onCustomViewHidden();
                     return true;
