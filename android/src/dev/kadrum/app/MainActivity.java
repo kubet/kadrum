@@ -348,8 +348,11 @@ public class MainActivity extends Activity {
     private void exitRunningGame() {
         playingGame = false;
         resetPadState();
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
+        if (webView != null) {
+            webView.evaluateJavascript(
+                "(function(){var d=document.querySelector('dialog[data-player][open]');if(d){d.close();if(location.hash==='#play')history.back();return;}if(history.length>1)history.back();else location.href='/';})()",
+                null
+            );
         }
     }
 
@@ -461,7 +464,7 @@ public class MainActivity extends Activity {
             if (code == KeyEvent.KEYCODE_BUTTON_SELECT || (code == KeyEvent.KEYCODE_BACK && isGamepadEvent(event))) {
                 if (event.getRepeatCount() == 0) {
                     long now = System.currentTimeMillis();
-                    if (now - lastGameExitTap < 1600L) {
+                    if (now - lastGameExitTap < 2500L) {
                         lastGameExitTap = 0L;
                         exitRunningGame();
                     } else {

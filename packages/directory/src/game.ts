@@ -103,10 +103,14 @@ if (stage && button && player) {
   renderControlHints(activeMode);
 
   // Keep browser Back, the player's Back button and Escape on the same history path.
-  back.addEventListener('click', () => history.back());
+  const closePlayer = () => {
+    if (player.open) player.close();
+    if (location.hash === '#play') history.back();
+  };
+  back.addEventListener('click', closePlayer);
   player.addEventListener('cancel', (event) => {
     event.preventDefault();
-    history.back();
+    closePlayer();
   });
   const aperture = document.querySelector<HTMLElement>('.game .cover')!;
   const enter = () => {
