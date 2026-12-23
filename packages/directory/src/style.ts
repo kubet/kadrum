@@ -80,13 +80,20 @@ header{display:flex;justify-content:flex-end;align-items:center;height:calc(74px
 .icon-link:hover,.icon-link[aria-current]{color:var(--sun);border-color:var(--ochre);background:#2a1d15ee}
 .icon-link svg{width:19px;height:19px}
 .gh-link{width:40px;padding:0;justify-content:center}
-html.kadrum-app .apk-link,html.kadrum-app .install{display:none}
+html.kadrum-app .rail-apk,html.kadrum-app .install,html.tv-ui .rail-apk{display:none}
 .rail{
-  position:fixed;inset:0 auto 0 0;width:var(--left);z-index:3;overflow-y:auto;
+  position:fixed;inset:0 auto 0 0;width:var(--left);z-index:3;overflow-y:auto;display:flex;flex-direction:column;
   padding:env(safe-area-inset-top) 14px max(16px,env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
   background:linear-gradient(100deg,#191310f5,#110e10ed),url(/assets/grain.webp);
   box-shadow:inset -1px 0 #ffca8a1f,6px 0 28px #0e080633
 }
+.rail-apk{
+  margin-top:auto;display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:12px;
+  font-size:13.5px;font-weight:580;color:var(--muted);border:1px solid #ffcf9529;background:#1c1512b8;
+  transition:color .14s,border-color .14s,background .14s
+}
+.rail-apk svg{width:19px;height:19px;color:var(--ochre)}
+.rail-apk:hover,.rail-apk[aria-current]{color:var(--sun);border-color:var(--ochre);background:#2a1d15e0}
 .brand,nav a,.button,.search,.more,.row h2 a,.crumb,.actions,.app,.player-bar button,.install h2,.heading h1,.tags{display:flex;align-items:center;gap:10px}
 .brand{width:fit-content;height:100px;margin:auto;gap:8px}
 .brand svg:first-child{color:var(--ochre);width:44px;height:44px}
@@ -355,6 +362,7 @@ body:has(.player[open]) .feature-media .cover::after{display:none}
   header{justify-content:space-between;gap:8px;height:calc(64px + env(safe-area-inset-top))}
   .rail{display:contents}
   .brand{height:auto;gap:6px;margin:0;flex:none}
+  .rail-apk{display:none}
   .brand svg:first-child{width:28px;height:28px}
   .brand svg+svg{width:70px}
   .header-tools{gap:6px;min-width:0}

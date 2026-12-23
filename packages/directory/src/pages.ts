@@ -52,9 +52,8 @@ function layout(title: string, body: string, options: Page = {}) {
 <link rel="apple-touch-icon" href="/icon-192.png"><script>if(/KadrumTV|KadrumAndroid|Android TV|GoogleTV|AFT[A-Z0-9]|BRAVIA|SmartTV|SHIELD/i.test(navigator.userAgent)){var c=document.documentElement.classList;c.add('tv-ui');if(/KadrumTV|KadrumAndroid/i.test(navigator.userAgent))c.add('kadrum-app');}</script><link rel="stylesheet" href="/assets/style.css"></head>
 <body><a class="skip" href="#main">Skip to content</a>
 <div class="wall" aria-hidden="true"><div class="torch"></div></div>
-<header><div class="rail"><a class="brand" aria-label="Kadrum" href="/">${mark}${lettering}</a><nav aria-label="Main">${nav}</nav></div>
+<header><div class="rail"><a class="brand" aria-label="Kadrum" href="/">${mark}${lettering}</a><nav aria-label="Main">${nav}</nav><a class="rail-apk" href="/apk"${options.section === 'apk' ? ' aria-current="page"' : ''}>${glyph('android')}<span>Android TV &amp; Phone</span></a></div>
 <div class="header-tools"><div class="search"><label for="query">${glyph('search')}</label><input id="query" type="search" aria-label="Search games" placeholder="Search games" autocomplete="off" aria-keyshortcuts="/"><kbd>/</kbd><button type="button" aria-label="Clear search">${glyph('close')}</button></div>
-<a class="icon-link apk-link" href="/apk"${options.section === 'apk' ? ' aria-current="page"' : ''} title="Android &amp; TV App" aria-label="Download Kadrum for Android and TV">${glyph('android')}<span>Android</span></a>
 <a class="icon-link gh-link" href="https://github.com/kubet/kadrum" target="_blank" rel="noopener" title="Kadrum on GitHub" aria-label="Kadrum on GitHub">${githubIcon}</a></div></header>
 <main id="main"><div class="heading">${options.heading ?? `<h1>${esc(title)}</h1>`}</div>
 <section id="results" hidden><h2>Search results</h2><div role="status">${state('Loading games.')}</div><ul class="grid"></ul></section>
