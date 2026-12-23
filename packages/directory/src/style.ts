@@ -95,7 +95,7 @@ html.kadrum-app .rail-apk,html.kadrum-app .install,html.tv-ui .rail-apk{display:
 .rail-apk svg{width:19px;height:19px;color:var(--ochre)}
 .rail-apk:hover,.rail-apk[aria-current]{color:var(--sun);border-color:var(--ochre);background:#2a1d15e0}
 .brand,nav a,.button,.search,.more,.row h2 a,.crumb,.actions,.app,.player-bar button,.install h2,.heading h1,.tags{display:flex;align-items:center;gap:10px}
-.brand{width:fit-content;height:100px;margin:auto;gap:8px}
+.brand{width:fit-content;height:100px;margin:0 auto;gap:8px;flex:none}
 .brand svg:first-child{color:var(--ochre);width:44px;height:44px}
 .brand svg+svg{width:110px;height:auto}
 nav{display:grid;gap:8px;margin-top:12px}
