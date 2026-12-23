@@ -139,6 +139,7 @@ function installPadBridge() {
     if (e.source !== window.parent) return;
     const d = e.data as { kadrum?: number; type?: string; axes?: number[]; mask?: number } | null;
     if (!d || d.kadrum !== PROTOCOL || d.type !== 'pad') return;
+    const first = !hasBridged;
     hasBridged = true;
     const a = Array.isArray(d.axes) ? d.axes : [];
     const mask = typeof d.mask === 'number' ? d.mask : 0;
@@ -157,6 +158,9 @@ function installPadBridge() {
     }
     (virtualPad as { timestamp: number }).timestamp = performance.now();
     if (active) lastInputAt = performance.now();
+    if (first) {
+      try { window.dispatchEvent(new Event('gamepadconnected')); } catch { /* Optional */ }
+    }
   });
 
   const orig = typeof navigator.getGamepads === 'function' ? navigator.getGamepads.bind(navigator) : null;
@@ -164,18 +168,12 @@ function installPadBridge() {
     Object.defineProperty(navigator, 'getGamepads', {
       configurable: true,
       value() {
+        if (hasBridged && performance.now() - lastInputAt < 15000) {
+          return [virtualPad, null, null, null];
+        }
         let nativePads: (Gamepad | null)[] = [];
         try { nativePads = orig ? Array.from(orig()) : []; } catch { nativePads = []; }
-        if (!hasBridged) return nativePads;
-        const nativeActive = nativePads.some((p) =>
-          p?.connected && (
-            p.buttons?.some((b) => b?.pressed || b?.value > 0.15) ||
-            p.axes?.some((v) => Math.abs(v || 0) > 0.18)
-          ),
-        );
-        if (nativeActive) return nativePads;
-        const hasNative = nativePads.some((p) => p?.connected);
-        if (!hasNative || performance.now() - lastInputAt < 8000) {
+        if (hasBridged && !nativePads.some((p) => p?.connected)) {
           return [virtualPad, null, null, null];
         }
         return nativePads;

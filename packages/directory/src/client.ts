@@ -37,7 +37,7 @@ function light() {
   torch.style.setProperty('--y', `${y}px`);
 }
 function requestLight() {
-  if (!pending && motion.matches && !document.querySelector('dialog[open]')) pending = requestAnimationFrame(light);
+  if (!pending && motion.matches && !document.documentElement.classList.contains('tv-ui') && !document.querySelector('dialog[open]')) pending = requestAnimationFrame(light);
 }
 addEventListener('pointermove', (event) => {
   pointerX = event.clientX;
@@ -338,6 +338,7 @@ if (library) {
     return rows;
   }
 
+  let lastScrollMoveAt = 0;
   function setSelected(el: HTMLElement | null, scroll = true) {
     if (selected && selected !== el) selected.classList.remove('pad-selected');
     selected = el;
@@ -348,7 +349,15 @@ if (library) {
     const r = el.getBoundingClientRect();
     lastX = r.left + r.width / 2;
     if (scroll && !el.closest('nav')) {
-      el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+      const topSafe = 76;
+      const bottomSafe = innerHeight - 92;
+      if (r.top < topSafe || r.bottom > bottomSafe) {
+        const now = performance.now();
+        const rapid = now - lastScrollMoveAt < 260;
+        lastScrollMoveAt = now;
+        const targetY = Math.max(0, scrollY + r.top - (innerHeight - r.height) / 2);
+        window.scrollTo({ top: targetY, behavior: rapid ? 'auto' : 'smooth' });
+      }
     }
   }
 
@@ -410,7 +419,10 @@ if (library) {
   let lastDirAt = 0;
   let lastActAt = 0;
   function handleNav(cmd: string) {
-    if (document.querySelector('dialog[data-player][open]')) return;
+    if (document.querySelector('dialog[data-player][open]')) {
+      try { (window as unknown as { KadrumNative?: { setPlaying?: (v: boolean) => void } }).KadrumNative?.setPlaying?.(true); } catch {}
+      return;
+    }
     if (cmd === 'init') {
       ensureSelection();
       return;

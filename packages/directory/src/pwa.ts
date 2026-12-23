@@ -13,7 +13,7 @@ const font = '/assets/spectral.woff2';
 const shell = ['/', '/assets/style.css', '/assets/client.js', font, ...stone, '/manifest.webmanifest', '/icon.svg'];
 // Don't download the large install icons or the player just to browse.
 const onDemand = ['/assets/game.js', '/games', ...scenes, ...icons.map(({ src }) => src)];
-const worker = String.raw`const CACHE = 'kadrum-directory-shell-v12';
+const worker = String.raw`const CACHE = 'kadrum-directory-shell-v13';
 const MEDIA = 'kadrum-directory-media-v1';
 const SHELL = ${JSON.stringify(shell)};
 const ON_DEMAND = ${JSON.stringify(onDemand)};

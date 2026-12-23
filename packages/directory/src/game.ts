@@ -105,6 +105,7 @@ if (stage && button && player) {
 
     session.iframe.addEventListener('load', () => {
       loading.hidden = true;
+      setNativePlaying(true);
       session.iframe.focus();
       track(id, 'loaded', build);
     }, { once: true });
@@ -122,8 +123,9 @@ if (stage && button && player) {
     let lastMask = -1;
     let lastAxisKey = '';
     let padRaf = 0;
+    const isApkShell = document.documentElement.classList.contains('kadrum-app');
     const forwardBrowserPad = () => {
-      if (!player.open) return;
+      if (!player.open || isApkShell) return;
       try {
         for (const gp of navigator.getGamepads?.() ?? []) {
           if (!gp?.connected) continue;
@@ -150,7 +152,7 @@ if (stage && button && player) {
       } catch { /* Ignore */ }
       padRaf = requestAnimationFrame(forwardBrowserPad);
     };
-    padRaf = requestAnimationFrame(forwardBrowserPad);
+    if (!isApkShell) padRaf = requestAnimationFrame(forwardBrowserPad);
     const exitPoll = setInterval(() => {
       try {
         for (const gp of navigator.getGamepads?.() ?? []) {

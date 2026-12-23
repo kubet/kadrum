@@ -472,10 +472,16 @@ html.tv-ui .brand svg+svg{width:88px}
 html.tv-ui nav{
   position:fixed;left:50%;bottom:max(10px,env(safe-area-inset-bottom));transform:translateX(-50%);
   z-index:6;margin:0;display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;
-  background:linear-gradient(180deg,#231914f2,#140f0df5);
-  border:1.5px solid #ffcf9540;box-shadow:0 10px 34px #060403cc,inset 0 1px 0 #ffdfaa22;
-  backdrop-filter:blur(10px)
+  background:linear-gradient(180deg,#251a14fa,#140f0dfc);
+  border:1.5px solid #ffcf9545;box-shadow:0 8px 24px #060403cc
 }
+/* 60fps Android TV GPU budget: drop full-screen blend/blur/noise layers & unselected drop-shadows */
+html.tv-ui .torch,html.tv-ui body::before,html.tv-ui .trail::before{display:none!important}
+html.tv-ui .wall::before{mix-blend-mode:normal;opacity:.22}
+html.tv-ui .procession,html.tv-ui .herd i{animation:none!important}
+html.tv-ui .card{will-change:transform}
+html.tv-ui .card .portal{filter:none}
+html.tv-ui a.card.pad-selected .portal{filter:brightness(1.13) drop-shadow(0 0 14px #ff962488)}
 html.tv-ui nav a{min-height:42px;padding:0 15px;border-radius:999px;font-size:14.5px;gap:8px;white-space:nowrap}
 html.tv-ui nav svg{width:19px;height:19px}
 html.tv-ui nav [aria-current]{background:#ffaa4026;color:var(--sun)}

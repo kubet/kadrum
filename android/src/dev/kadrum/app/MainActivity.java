@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.UiModeManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -40,6 +41,7 @@ import java.util.Locale;
 public class MainActivity extends Activity {
     private static final String HOME_URL = BuildConfig.KADRUM_URL;
     private static final String HOME_HOST = Uri.parse(HOME_URL).getHost();
+    private static final int APP_CACHE_EPOCH = 5;
     private WebView webView;
     private FrameLayout root;
     private View splash;
@@ -59,17 +61,20 @@ public class MainActivity extends Activity {
     private int lastSentMask = -1;
     private String lastSentAxes = "";
 
-    private final class KadrumBridge {
+    // Must be public so Android WebView's @JavascriptInterface bridge exposes setPlaying() to JS.
+    public final class KadrumBridge {
         @JavascriptInterface
-        public void setPlaying(boolean active) {
+        public void setPlaying(final boolean active) {
             playingGame = active;
-            if (!active) {
-                resetPadState();
-            } else {
-                runOnUiThread(() -> {
+            runOnUiThread(() -> {
+                if (!active) {
+                    resetPadState();
+                } else {
+                    lastSentMask = -1;
+                    lastSentAxes = "";
                     if (webView != null) webView.requestFocus();
-                });
-            }
+                }
+            });
         }
     }
 
@@ -96,6 +101,13 @@ public class MainActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         ));
+
+        // Clear stale HTTP disk cache once per APK upgrade so updated shell/SDK scripts load immediately.
+        SharedPreferences prefs = getSharedPreferences("kadrum_app", MODE_PRIVATE);
+        if (prefs.getInt("cache_epoch", 0) < APP_CACHE_EPOCH) {
+            webView.clearCache(true);
+            prefs.edit().putInt("cache_epoch", APP_CACHE_EPOCH).apply();
+        }
 
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -328,7 +340,7 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        if ((event.getSource() & InputDevice.SOURCE_JOYSTICK) != 0
+        if ((event.getSource() & InputDevice.SOURCE_CLASS_JOYSTICK) != 0
             && event.getAction() == MotionEvent.ACTION_MOVE) {
             float ax = event.getAxisValue(MotionEvent.AXIS_X);
             float ay = event.getAxisValue(MotionEvent.AXIS_Y);
@@ -354,7 +366,7 @@ public class MainActivity extends Activity {
                 if (hx < -0.5f) padMask |= (1 << 14);
                 if (hx > 0.5f) padMask |= (1 << 15);
                 pushPadState();
-                return super.dispatchGenericMotionEvent(event);
+                return true;
             }
 
             if (customView == null) {
@@ -413,7 +425,8 @@ public class MainActivity extends Activity {
             }
         }
 
-        // Inside a game: bridge hardware controller buttons directly into the game AND forward standard events.
+        // Inside a game: stream controller buttons straight into the game's SDK bridge and consume them
+        // so Android WebView focus navigation never steals D-pad/A/B away from the game canvas.
         if (playing) {
             int bit = keyToPadBit(code);
             if (bit < 0 && code == KeyEvent.KEYCODE_ENTER && (isGamepadEvent(event) || isTv)) bit = 0;
@@ -421,9 +434,7 @@ public class MainActivity extends Activity {
                 if (action == KeyEvent.ACTION_DOWN) padMask |= (1 << bit);
                 else if (action == KeyEvent.ACTION_UP) padMask &= ~(1 << bit);
                 pushPadState();
-                // Consume BUTTON_B so Android never synthesizes a hardware BACK press during gameplay.
-                if (code == KeyEvent.KEYCODE_BUTTON_B) return true;
-                return super.dispatchKeyEvent(event);
+                return true;
             }
             if (code == KeyEvent.KEYCODE_BACK) {
                 if (isGamepadEvent(event)) return true;
