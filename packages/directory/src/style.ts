@@ -482,14 +482,14 @@ html.tv-ui .feature+.row{margin-top:4px}
 html.tv-ui .feature+.row li:is(:first-child,:last-child){margin-top:0}
 html.tv-ui .row{max-width:1340px;margin-top:28px}
 html.tv-ui .row-head{margin-bottom:14px}
-html.tv-ui .grid{--columns:4;max-width:1340px;gap:22px 20px}
-html.tv-ui .feature+.row .grid{--columns:4;max-width:1340px}
+html.tv-ui .grid{--columns:4;--gutter:20px;max-width:1340px;gap:22px var(--gutter)}
+html.tv-ui .feature+.row .grid{--columns:4;--gutter:20px;max-width:1340px}
 html.tv-ui .card strong{font-size:clamp(16px,1.5vw,22px)}
 @media(max-width:700px){
   html.tv-ui nav{left:0;right:0;bottom:0;transform:none;border-radius:0;border-inline:0;border-bottom:0;padding:0 max(6px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(6px,env(safe-area-inset-left));height:var(--bar)}
   html.tv-ui nav a{flex:1;flex-direction:column;justify-content:center;gap:2px;padding:4px 2px;font-size:11.5px;min-height:0}
   html.tv-ui .feature-media{width:100%;aspect-ratio:1.75;margin:0 auto}
-  html.tv-ui .grid,html.tv-ui .feature+.row .grid{--columns:2}
+  html.tv-ui .grid,html.tv-ui .feature+.row .grid{--columns:2;--gutter:12px}
 }
 
 /* True console cursor (replaces faint browser tab outlines) */
@@ -498,12 +498,12 @@ html.pad-active :focus,html.pad-active :focus-visible{outline:none!important}
 a.card.pad-selected{transform:translateY(-6px) scale(1.09);border-radius:14px;padding:6px;margin:-6px;background:#251a13d8;box-shadow:0 0 0 3.5px #ffd275,0 14px 36px #ff96245e}
 a.card.pad-selected .portal{filter:brightness(1.16) drop-shadow(0 6px 14px #000000aa)}
 a.card.pad-selected strong{color:#fff4cc;text-shadow:0 2px 10px #ff9d2e88}
-.feature .primary.pad-selected,.actions [data-launch].pad-selected{transform:scale(1.16);filter:brightness(1.18) drop-shadow(0 0 22px #ffb84d)}
-nav a.pad-selected,.button.pad-selected,.icon-link.pad-selected,.categories a.pad-selected,.gallery a.pad-selected,.tag.pad-selected,.app.pad-selected,.more.pad-selected,.crumb.pad-selected{
+.feature .primary.pad-selected,.actions [data-launch].pad-selected{transform:scale(1.18);filter:brightness(1.18) drop-shadow(0 0 24px #ffbe55) drop-shadow(0 0 8px #fff2cc)}
+nav a.pad-selected,.button:not(.primary).pad-selected,.apk-dl.pad-selected,.icon-link.pad-selected,.categories a.pad-selected,.gallery a.pad-selected,.tag.pad-selected,.app.pad-selected,.more.pad-selected,.crumb.pad-selected{
   background:#ffaa4036!important;color:#fff8e6!important;border-radius:12px;
   box-shadow:0 0 0 3px #ffd275,0 8px 22px #ff8c1a55;transform:scale(1.05)
 }
-nav a.pad-selected{border-radius:999px}
+nav a.pad-selected,.apk-dl.pad-selected{border-radius:999px}
 .pad-hints{
   position:fixed;right:max(18px,env(safe-area-inset-right));bottom:max(20px,env(safe-area-inset-bottom));
   z-index:6;display:none;align-items:center;gap:12px;padding:7px 14px;border-radius:999px;
@@ -512,7 +512,7 @@ nav a.pad-selected{border-radius:999px}
 }
 .pad-hints b{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:var(--ochre);color:#1d1109;font-size:11px;font-weight:800;margin-right:4px}
 html.pad-active .pad-hints{display:flex}
-@media(max-width:700px){.pad-hints{display:none!important}}
+@media(max-width:1120px){.pad-hints{display:none!important}}
 @media(scripting:none){.search,#library{display:none}}
 @media(scripting:enabled){#library[aria-busy]~.install{display:none}}
 `;

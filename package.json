@@ -1,6 +1,7 @@
 {
   "name": "kadrum",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "description": "Static browser game platform, 1.5 KiB SDK, offline PWA tooling, and Android TV/controller store.",
   "homepage": "https://kadrum.dev",

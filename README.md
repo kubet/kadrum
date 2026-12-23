@@ -90,3 +90,9 @@ Build the lightweight Android TV / Stick APK (place at `<dataDir>/kadrum.apk` to
 ```sh
 KADRUM_URL=https://kadrum.dev/ ./android/build-apk.sh
 ```
+
+---
+
+## License
+
+Code is licensed under the [Apache License 2.0](LICENSE). Under Section 6 of the license, the **Kadrum** name, sun-figure emblem, and brand artwork are not granted for trademark or branding use.

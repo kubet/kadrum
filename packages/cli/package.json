@@ -1,6 +1,7 @@
 {
   "name": "@kadrum/cli",
   "version": "0.1.0",
+  "license": "Apache-2.0",
   "description": "kadrum new | check | pwa | publish: make, verify and ship browser games that run anywhere.",
   "type": "module",
   "bin": {

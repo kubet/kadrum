@@ -1,6 +1,7 @@
 {
   "name": "@kadrum/host",
   "version": "0.1.0",
+  "license": "Apache-2.0",
   "description": "Reference host for the Kadrum host protocol: embeds a game, grants capabilities, records launch timeline.",
   "type": "module",
   "exports": {
