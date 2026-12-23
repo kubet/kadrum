@@ -51,10 +51,18 @@ strong{color:var(--sand);font-weight:600}
 .wall,body::before{position:absolute;inset:0 0 auto;z-index:-1;pointer-events:none}
 body::before{content:'';height:100%;background:url(/assets/grain.webp);opacity:.054}
 .wall{
-  left:var(--left);right:env(safe-area-inset-right);height:clamp(736px,58vw,950px);max-width:1800px;margin:auto;overflow:clip;container-type:size;
-  background:radial-gradient(ellipse 42% 26% at 50% 70%,#1d100eeb,#1d100eb0 40%,transparent),url(/assets/wall.webp) center/100% 100%
+  --traces-w:clamp(1120px,100cqw,2200px);
+  left:var(--left);right:env(safe-area-inset-right);height:clamp(840px,64vw,1900px);overflow:clip;container-type:size;
+  background:
+    radial-gradient(ellipse 46% 28% at 50% 62%,#1d100eeb,#1d100ea8 42%,transparent),
+    radial-gradient(ellipse 96% 88% at 50% 34%,transparent 54%,#110e1066 86%,#110e10b8 100%),
+    url(/assets/wall.webp) center top/cover no-repeat;
+  ${mask('linear-gradient(to bottom,black 0%,black 52%,#000000cc 72%,transparent 98%)', 'mask-image')}
 }
-.wall::before,.torch::before{content:'';position:absolute;inset:0;background:url(/assets/traces.webp) center/100% 100%}
+.wall::before,.torch::before{
+  content:'';position:absolute;inset:0;
+  background:url(/assets/traces.webp) center top/var(--traces-w) auto no-repeat
+}
 .wall::before{mix-blend-mode:screen;opacity:.34}
 /* Move a small pool of light, counter-moving the drawing to keep it on the rock. */
 .torch{
@@ -217,8 +225,8 @@ ${Object.entries(signs).map(([name, index]) => `[data-sign=${name}]{${position(`
 a:hover .animal,a:focus-visible .animal{background:var(--sun)}
 .trail{max-width:1080px;margin:80px auto 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:84px 40px;position:relative}
 .trail::before{
-  content:'';position:absolute;inset:-72px calc(-1 * var(--gap));pointer-events:none;z-index:-1;
-  background:url(/assets/wall.webp) center/100% 100%;opacity:.39;${mask('radial-gradient(ellipse 52% 62%,black,transparent)', 'mask-image')}
+  content:'';position:absolute;inset:-120px calc(-1 * var(--gap) - 12vw);pointer-events:none;z-index:-1;
+  background:url(/assets/wall.webp) center/cover no-repeat;opacity:.38;${mask('radial-gradient(ellipse 50% 48% at 50% 50%,black 15%,transparent 70%)', 'mask-image')}
 }
 .trail .row{display:flex;justify-content:center;align-items:center;margin:0;gap:24px}
 .trail .row:only-child{grid-column:1/-1}
@@ -341,7 +349,7 @@ body:has(.player[open]) .feature-media .cover::after{display:none}
   .wall{
     top:calc(env(safe-area-inset-top) - 48px);height:702px;
     background:radial-gradient(ellipse 42% 26% at 50% 70%,#1d100eeb,#1d100eb0 40%,transparent) center top/177% 98% no-repeat,
-      url(/assets/wall-phone.webp) center top/auto 80% no-repeat
+      url(/assets/wall-phone.webp) center top/cover no-repeat
   }
   /* Fade the rock and torch together without rasterizing a masked wall. */
   .wall::after{content:'';position:absolute;inset:0;background:linear-gradient(#110e10cc,#110e10aa 14%,transparent 29% 42%,#110e1088 65%,#110e10 86%)}
@@ -383,6 +391,48 @@ body:has(.player[open]) .feature-media .cover::after{display:none}
   :root{--gap:12px}.search{width:46vw;gap:4px}.brand svg+svg{width:76px}nav a{font-size:11px}
   .trail h2 svg:last-child,.categories li:not(:last-child) svg:last-child{display:none}
 }
+@media(min-width:2100px){
+  :root{font-size:18px;--rail:256px;--gap:clamp(36px,3vw,84px)}
+  .wall{--traces-w:clamp(1500px,84cqw,2200px);height:clamp(1080px,60vw,1900px)}
+  header,main{width:min(calc(100% - var(--gap) * 2),1620px)}
+  header{height:calc(92px + env(safe-area-inset-top))}
+  .brand{height:112px}.brand svg:first-child{width:48px;height:48px}.brand svg+svg{width:124px}
+  nav a{font-size:18px;min-height:56px}nav svg{width:25px;height:25px}
+  .search{width:270px;height:48px;font-size:18px}
+  .feature-media{width:min(92%,1220px,calc(54vh * 2.33))}
+  .feature-body,.game-head{margin-top:max(-155px,-8.2vw)}
+  .feature h2,.game-head h1{font-size:clamp(58px,4.2vw,96px)}
+  .feature h2+p,.game-desc{font-size:20px}
+  .feature .primary,.actions [data-launch]{width:116px;height:116px;font-size:21px}
+  .row,.grid{max-width:1380px;--gutter:26px}
+  .card strong{font-size:clamp(22px,1.4vw,28px)}
+  .trail{max-width:1300px;gap:92px 56px}
+  .trail .row-head{width:230px}.trail h2 a{font-size:28px}.trail .portal{width:74px}.trail strong{font-size:18px}
+  .animal{width:154px}.categories .animal,.row .animal{margin-inline:calc(50% - 77px)}
+}
+@media(min-width:3000px){
+  :root{font-size:22px;--rail:312px;--gap:clamp(56px,3.2vw,120px)}
+  .wall{--traces-w:clamp(1900px,74cqw,2600px);height:clamp(1420px,52vw,2100px)}
+  header,main{width:min(calc(100% - var(--gap) * 2),2120px)}
+  header{height:calc(112px + env(safe-area-inset-top))}
+  .brand{height:132px;gap:12px}.brand svg:first-child{width:58px;height:58px}.brand svg+svg{width:146px}
+  nav{gap:12px}nav a{font-size:22px;min-height:66px;gap:18px;padding-inline:18px}nav svg{width:30px;height:30px}
+  .search{width:340px;height:56px;font-size:21px}
+  .feature-media{width:min(92%,1560px,calc(56vh * 2.33))}
+  .feature-body,.game-head{margin-top:max(-195px,-7.2vw)}
+  .label,.tags{font-size:15px}
+  .feature h2,.game-head h1{font-size:clamp(80px,3.4vw,120px)}
+  .feature h2+p,.game-desc{font-size:25px}
+  .feature .primary,.actions [data-launch]{width:138px;height:138px;font-size:25px}
+  .primary svg{width:30px;height:30px}
+  .row,.grid{max-width:1800px;--gutter:34px}
+  .card strong{font-size:31px;margin-top:14px}
+  .trail{max-width:1700px;gap:114px 76px}
+  .trail .row-head{width:276px}.trail h2 a{font-size:34px}.trail .portal{width:88px}.trail strong{font-size:22px}
+  .animal{width:186px}.categories .animal,.row .animal{margin-inline:calc(50% - 93px)}
+}
+body.tv-nav :focus{outline:3px solid #f0b95b;outline-offset:4px;border-radius:10px}
+body.tv-nav .card:focus,body.tv-nav [data-creation]:focus{transform:translateY(-3px) scale(1.03);transition:transform .14s ease}
 @media(scripting:none){.search,#library{display:none}}
 @media(scripting:enabled){#library[aria-busy]~.install{display:none}}
 `;

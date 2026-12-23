@@ -246,3 +246,133 @@ if (library) {
     if (!event.key || event.key === historyKey) void update();
   });
 }
+
+// TV remote & Gamepad spatial navigation for living-room / couch browsing.
+{
+  const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled])';
+  const visibleFocusables = () => {
+    const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
+    const root: ParentNode = dialog ?? document;
+    return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => {
+      if (el.hidden || el.closest('[hidden]')) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+  };
+
+  function spatialMove(dx: number, dy: number) {
+    document.body.classList.add('tv-nav');
+    const items = visibleFocusables();
+    if (!items.length) return;
+    const cur = document.activeElement instanceof HTMLElement && items.includes(document.activeElement)
+      ? document.activeElement
+      : null;
+    if (!cur) {
+      const target = items.find((el) => el.matches('[data-launch], .feature .primary, a[data-creation], [data-creation] a, .card a')) ?? items[0]!;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+      return;
+    }
+    const cr = cur.getBoundingClientRect();
+    const cx = cr.left + cr.width / 2;
+    const cy = cr.top + cr.height / 2;
+    let best: HTMLElement | null = null;
+    let bestScore = Infinity;
+    for (const el of items) {
+      if (el === cur) continue;
+      const r = el.getBoundingClientRect();
+      const ex = r.left + r.width / 2;
+      const ey = r.top + r.height / 2;
+      const vx = ex - cx;
+      const vy = ey - cy;
+      const primary = vx * dx + vy * dy;
+      if (primary <= 8) continue;
+      const cross = Math.abs(vx * dy - vy * dx);
+      if (cross > primary * 2.2 + 120) continue;
+      const score = primary + cross * 2.4;
+      if (score < bestScore) { bestScore = score; best = el; }
+    }
+    if (best) {
+      best.focus({ preventScroll: true });
+      best.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    }
+  }
+
+  addEventListener('pointermove', () => document.body.classList.remove('tv-nav'), { passive: true });
+  document.addEventListener('keydown', (e) => {
+    if (document.querySelector('dialog[data-player][open]')) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (e.key === 'ArrowRight') { e.preventDefault(); spatialMove(1, 0); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); spatialMove(-1, 0); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); spatialMove(0, 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); spatialMove(0, -1); }
+    else if (e.key === 'BrowserBack' || e.key === 'GoBack') { e.preventDefault(); history.back(); }
+  });
+
+  const prevBtns = new Set<number>();
+  let padCooldown = 0;
+  let padLast = performance.now();
+  const padEdge = (p: Gamepad, idx: number) => {
+    const down = !!p.buttons[idx]?.pressed;
+    const was = prevBtns.has(idx);
+    if (down) prevBtns.add(idx); else prevBtns.delete(idx);
+    return down && !was;
+  };
+  function pollShellPad(now: number) {
+    const dt = Math.min(0.1, (now - padLast) / 1000);
+    padLast = now;
+    if (!document.hidden && !document.querySelector('dialog[data-player][open]')) {
+      let pad: Gamepad | null = null;
+      try {
+        for (const gp of navigator.getGamepads?.() ?? []) if (gp?.connected) { pad = gp; break; }
+      } catch { /* Sandboxed */ }
+      if (pad) {
+        padCooldown = Math.max(0, padCooldown - dt);
+        const ax = Math.abs(pad.axes[0] || 0) > 0.45 ? pad.axes[0]! : 0;
+        const ay = Math.abs(pad.axes[1] || 0) > 0.45 ? pad.axes[1]! : 0;
+        const dx = pad.buttons[15]?.pressed || ax > 0.45 ? 1 : pad.buttons[14]?.pressed || ax < -0.45 ? -1 : 0;
+        const dy = pad.buttons[13]?.pressed || ay > 0.45 ? 1 : pad.buttons[12]?.pressed || ay < -0.45 ? -1 : 0;
+        if ((dx || dy) && padCooldown <= 0) {
+          spatialMove(dx, dy);
+          padCooldown = 0.19;
+        }
+        if (padEdge(pad, 0)) {
+          document.body.classList.add('tv-nav');
+          const items = visibleFocusables();
+          const el = document.activeElement instanceof HTMLElement && items.includes(document.activeElement)
+            ? document.activeElement
+            : items.find((n) => n.matches('[data-launch], .feature .primary, a[data-creation], [data-creation] a, .card a')) ?? items[0];
+          el?.click();
+        }
+        if (padEdge(pad, 1)) {
+          const lb = document.querySelector<HTMLDialogElement>('dialog[data-lightbox][open]');
+          if (lb) lb.close();
+          else if (input.value) { clearSearch(); input.blur(); }
+          else if (location.pathname !== '/') history.back();
+        }
+        if (padEdge(pad, 4)) document.querySelector<HTMLElement>('nav a')?.focus();
+        if (padEdge(pad, 5)) {
+          const items = visibleFocusables();
+          (items.find((n) => n.matches('[data-launch], .feature .primary, a[data-creation], [data-creation] a, .card a')) ?? items[0])?.focus();
+        }
+      } else {
+        prevBtns.clear();
+      }
+    }
+    requestAnimationFrame(pollShellPad);
+  }
+  let padLoopRunning = false;
+  function startPadLoop() {
+    if (padLoopRunning) return;
+    padLoopRunning = true;
+    padLast = performance.now();
+    requestAnimationFrame(pollShellPad);
+  }
+  addEventListener('gamepadconnected', startPadLoop);
+  const padWake = setInterval(() => {
+    if (padLoopRunning) { clearInterval(padWake); return; }
+    try {
+      if ([...(navigator.getGamepads?.() ?? [])].some((gp) => gp?.connected)) startPadLoop();
+    } catch { /* Ignore */ }
+  }, 400);
+}

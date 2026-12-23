@@ -1,6 +1,6 @@
 import { CATEGORIES, check, guarded, listen, MAX_CATEGORIES, MAX_DESCRIPTION, requestPath, sendFile, unpack, verifyRelease, type Category, type SignedRelease } from '@kadrum/cli';
 import { handler, Registry } from '@kadrum/sessions';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { buildArtwork } from './artwork.js';
@@ -276,6 +276,26 @@ export async function startDirectory(options: DirectoryOptions) {
         const live = c.multiplayer ? registry.list({ game: c.id, compat: c.multiplayer }) : null;
         const icon = await artwork(c);
         return send(res, 200, creationPage(c, gameOrigin, remixes, live, icon), html);
+      }
+      if (get && (path === '/apk' || path === '/kadrum.apk')) {
+        const apkPath = join(options.dataDir, 'kadrum.apk');
+        try {
+          const info = await stat(apkPath);
+          const etag = `W/"${info.size}-${Math.trunc(info.mtimeMs)}"`;
+          const headers = {
+            'cache-control': 'no-cache',
+            etag,
+            'content-type': 'application/vnd.android.package-archive',
+            'content-disposition': 'attachment; filename="kadrum.apk"',
+            'content-length': String(info.size),
+          };
+          if (req.headers['if-none-match'] === etag) return void res.writeHead(304, headers).end();
+          res.writeHead(200, headers);
+          return void res.end(req.method === 'HEAD' ? undefined : await readFile(apkPath));
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === 'ENOENT') return send(res, 404, 'No Android APK hosted yet.', 'text/plain');
+          throw err;
+        }
       }
       const file = get && assets.get(path);
       if (file) return sendAsset(req, res, file);

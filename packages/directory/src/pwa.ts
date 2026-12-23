@@ -13,7 +13,7 @@ const font = '/assets/spectral.woff2';
 const shell = ['/', '/assets/style.css', '/assets/client.js', font, ...stone, '/manifest.webmanifest', '/icon.svg'];
 // Don't download the large install icons or the player just to browse.
 const onDemand = ['/assets/game.js', '/games', ...scenes, ...icons.map(({ src }) => src)];
-const worker = String.raw`const CACHE = 'kadrum-directory-shell-v7';
+const worker = String.raw`const CACHE = 'kadrum-directory-shell-v8';
 const SHELL = ${JSON.stringify(shell)};
 const ON_DEMAND = ${JSON.stringify(onDemand)};
 self.addEventListener('install', event => {
@@ -69,7 +69,10 @@ export async function pwaAssets(css: string) {
     [font, asset('font/woff2', await readFile(new URL('./brand/spectral.woff2', import.meta.url)))],
     ['/assets/style.css', asset('text/css; charset=utf-8', css)],
     ['/manifest.webmanifest', asset('application/manifest+json', JSON.stringify({
-      name: 'Kadrum', short_name: 'Kadrum', id: '/', start_url: '/', display: 'standalone',
+      name: 'Kadrum', short_name: 'Kadrum', id: '/', start_url: '/',
+      description: 'Play indie games instantly on desktop, mobile, and TV.',
+      display: 'standalone', display_override: ['fullscreen', 'standalone'],
+      orientation: 'any', categories: ['games', 'entertainment'],
       theme_color: themeColor, background_color: themeColor, icons,
     }))],
     ['/icon.svg', asset('image/svg+xml', favicon)],

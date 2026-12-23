@@ -158,7 +158,7 @@ export function listingPage(all: Card[], origin: string, category?: Category) {
 export function libraryPage() {
   return layout('Library', `<div id="library" aria-busy="true"><div role="status">${state('Loading games.', '<div class="camp" aria-hidden="true"></div>')}<a class="button primary" href="/">Find a game ${glyph('arrow')}</a></div><p hidden>Played on this device</p><ul class="grid"></ul></div>
 <noscript>Enable JavaScript to see games played on this device.</noscript>
-<section class="install"><h2>${glyph('install')}Install a game</h2><p>Choose <strong>Open as app</strong> on a game’s page. In the new tab, choose <strong>Install</strong> or <strong>Add to Home Screen</strong> from the browser’s menu if offered.</p></section>`, { section: 'library' });
+<section class="install"><h2>${glyph('install')}Install a game</h2><p>Choose <strong>Open as app</strong> on a game’s page. In the new tab, choose <strong>Install</strong> or <strong>Add to Home Screen</strong> from the browser’s menu if offered. On Android TV, Fire Stick, or Android phones, grab the <a href="/apk">Kadrum Android app (.apk)</a>.</p></section>`, { section: 'library' });
 }
 
 export function makePage() {

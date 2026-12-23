@@ -7,3 +7,6 @@ eval/results/
 .kadrum/
 directory-data/
 .claude/worktrees/
+android/build/
+*.apk
+*.idsig

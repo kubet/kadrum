@@ -91,6 +91,7 @@ if (stage && button && player) {
     });
     session.iframe.addEventListener('load', () => {
       loading.hidden = true;
+      session.iframe.focus();
       track(id, 'loaded', build);
     }, { once: true });
     session.iframe.focus();
@@ -98,9 +99,30 @@ if (stage && button && player) {
     const { signal } = controller;
     addEventListener('blur', () => { if (!document.hasFocus()) session.control('pause'); }, { signal });
     addEventListener('focus', () => session.control('resume'), { signal });
+    // Couch TV / Gamepad exit: hold Select+Start (buttons 8+9) for 0.55s, press Guide (16), or TV Back key.
+    addEventListener('keydown', (e) => {
+      if (e.key === 'BrowserBack' || e.key === 'GoBack') { e.preventDefault(); history.back(); }
+    }, { signal });
+    let exitHold = 0;
+    const exitPoll = setInterval(() => {
+      try {
+        for (const gp of navigator.getGamepads?.() ?? []) {
+          if (!gp?.connected) continue;
+          if (gp.buttons[16]?.pressed) { history.back(); return; }
+          if (gp.buttons[8]?.pressed && gp.buttons[9]?.pressed) {
+            exitHold += 100;
+            if (exitHold >= 550) { history.back(); return; }
+          } else {
+            exitHold = 0;
+          }
+          break;
+        }
+      } catch { /* Ignore */ }
+    }, 100);
     player.addEventListener('close', () => {
       for (const animation of player.getAnimations()) animation.cancel();
       if (document.fullscreenElement) void document.exitFullscreen();
+      clearInterval(exitPoll);
       controller.abort();
       clearTimeout(continued);
       session.destroy();
