@@ -231,8 +231,8 @@ function player(c: Creation, origin: string) {
   // cache-first worker. Only "Open as app" needs a stable installation URL.
   const src = `${origin}/${latest.digest.replace(':', '-')}/${encodePath(latest.entry ?? c.entry ?? 'index.html')}`;
   return `<dialog class="player" aria-label="${esc(c.name)}" data-player><div class="viewport">
-<div class="player-bar"><button data-back>${glyph('back')}Back</button><strong>${esc(c.name)}</strong><button data-fullscreen hidden>${glyph('fullscreen')}<span>Fullscreen</span></button></div>
-<div class="stage" data-play="${esc(src)}" data-id="${esc(c.id)}" data-build="${esc(latest.digest)}" data-name="${esc(c.name)}"><div role="status">${state('Loading game.')}</div></div></div></dialog>`;
+<div class="player-bar"><button data-back>${glyph('back')}<span>Back</span><em class="hint-key" data-exit-hint hidden></em></button><div class="player-meta"><strong>${esc(c.name)}</strong><span class="player-controls" data-controls-hint></span></div><button data-fullscreen hidden>${glyph('fullscreen')}<span>Fullscreen</span></button></div>
+<div class="stage" data-play="${esc(src)}" data-id="${esc(c.id)}" data-build="${esc(latest.digest)}" data-name="${esc(c.name)}" data-inputs="${esc(c.input.join(','))}"><div role="status">${state('Loading game.')}</div></div></div></dialog>`;
 }
 
 export function creationPage(c: Creation, origin: string, remixes: Creation[], sessions: unknown[] | null, icon?: string) {

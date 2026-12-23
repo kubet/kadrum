@@ -325,11 +325,18 @@ body:has(.player[open]) :is(header,.game-head,.gallery,dl,.releases,.address){vi
 body:has(.player[open]) .feature-media .cover::after{display:none}
 .player::backdrop{background:transparent}
 .viewport{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%;background:#090808}
-.player-bar{display:grid;grid-template-columns:1fr minmax(0,2fr) 1fr;align-items:center;padding:env(safe-area-inset-top) max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));color:var(--muted);font-size:14px}
-.player-bar button{min-height:48px;justify-self:start;font-weight:540}
+.player-bar{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;padding:env(safe-area-inset-top) max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));color:var(--muted);font-size:14px}
+.player-bar button{min-height:44px;justify-self:start;font-weight:540}
 .player-bar button:hover{color:var(--sun)}
 .player-bar [data-fullscreen]{justify-self:end}
-.player-bar strong{text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.kadrum-app .player-bar [data-fullscreen]{display:none}
+.player-meta{display:flex;align-items:center;justify-content:center;gap:16px;min-width:0;overflow:hidden}
+.player-bar strong{text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--sand);font-size:14.5px;flex:0 1 auto}
+.hint-key{font-style:normal;font-size:11px;font-weight:700;letter-spacing:.03em;padding:2px 7px;border-radius:6px;background:#241b15;border:1px solid #ffcf9540;color:var(--sun);white-space:nowrap}
+.player-controls{display:flex;align-items:center;gap:10px;min-width:0;overflow:hidden;font-size:12px;color:#cbbba8;white-space:nowrap}
+.player-controls span{display:inline-flex;align-items:center;gap:5px}
+.player-controls b{font-weight:700;font-size:11px;padding:1.5px 6px;border-radius:5px;background:#221914;border:1px solid #ffcf9538;color:var(--sun)}
+@media(max-width:740px){.player-controls{display:none}}
 .stage{position:relative;margin:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .stage iframe,.stage [role=status]{position:absolute;inset:0;border:0;width:100%;height:100%}
 .stage [role=status]{z-index:1;background:#090808;display:grid;place-items:center;pointer-events:none}

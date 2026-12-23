@@ -23,11 +23,85 @@ if (player && fullscreen && document.fullscreenEnabled) {
     fullscreen.setAttribute('aria-pressed', String(document.fullscreenElement === viewport));
   });
 }
+type InputMode = 'gamepad' | 'desktop' | 'touch';
+type ControlHint = [string, string][];
+
+const GAME_HINTS: Record<string, Record<InputMode, ControlHint>> = {
+  bobsalt: {
+    gamepad: [['LS', 'Walk'], ['RS', 'Look'], ['A', 'Cast / Hook'], ['X', 'Lure'], ['Menu', 'Bag']],
+    desktop: [['WASD', 'Walk'], ['Mouse', 'Look'], ['Click', 'Cast'], ['Q', 'Lure'], ['Tab', 'Bag']],
+    touch: [['Drag', 'Walk / Look'], ['Hold', 'Cast']],
+  },
+  sunskipper: {
+    gamepad: [['LS', 'Fly'], ['A / RB', 'Roll'], ['Menu', 'Pause']],
+    desktop: [['Arrows / Mouse', 'Fly'], ['Space', 'Roll'], ['P', 'Pause']],
+    touch: [['Drag', 'Fly'], ['Tap', 'Roll']],
+  },
+  'afterglow-arcade': {
+    gamepad: [['LS / D-pad', 'Move'], ['A', 'Slam'], ['RB', 'Turbo'], ['Menu', 'Pause']],
+    desktop: [['Mouse / Arrows', 'Move'], ['Click / Space', 'Slam'], ['Shift', 'Turbo']],
+    touch: [['Drag', 'Move'], ['Tap', 'Slam']],
+  },
+  'volt-runner': {
+    gamepad: [['A', 'Jump'], ['B / Down', 'Stomp'], ['Menu', 'Pause']],
+    desktop: [['Space / Up', 'Jump'], ['Down', 'Stomp'], ['P', 'Pause']],
+    touch: [['Tap', 'Jump'], ['Swipe Down', 'Stomp']],
+  },
+  'rink-rivals': {
+    gamepad: [['LS', 'Move'], ['RS', 'P2'], ['Menu', 'Pause']],
+    desktop: [['Mouse / Arrows', 'Move'], ['WASD', 'P2'], ['P', 'Pause']],
+    touch: [['Drag', 'Striker']],
+  },
+};
+
+function escHtml(s: string) {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+}
+
 const button = document.querySelector<HTMLButtonElement>('[data-launch]');
 if (stage && button && player) {
-  const { play: src, id, build, name } = stage.dataset as { play: string; id: string; build: string; name?: string };
+  const { play: src, id, build, name, inputs = '' } = stage.dataset as { play: string; id: string; build: string; name?: string; inputs?: string };
   const loading = stage.querySelector<HTMLElement>('[role=status]')!;
   const back = player.querySelector<HTMLButtonElement>('[data-back]')!;
+  const exitHint = player.querySelector<HTMLElement>('[data-exit-hint]');
+  const controlsHint = player.querySelector<HTMLElement>('[data-controls-hint]');
+
+  const isApkOrTv = () => document.documentElement.classList.contains('tv-ui') || /KadrumTV|Android TV|GoogleTV|AFT[A-Z0-9]|SHIELD/i.test(navigator.userAgent);
+  const hasConnectedPad = () => {
+    try { return [...(navigator.getGamepads?.() ?? [])].some((g) => g?.connected); } catch { return false; }
+  };
+  let activeMode: InputMode = (isApkOrTv() || hasConnectedPad())
+    ? 'gamepad'
+    : (matchMedia('(pointer: coarse)').matches ? 'touch' : 'desktop');
+
+  const renderControlHints = (mode: InputMode) => {
+    activeMode = mode;
+    if (exitHint) {
+      if (mode === 'gamepad') {
+        exitHint.textContent = document.documentElement.classList.contains('kadrum-app') ? 'View ×2' : 'Select+Start';
+        exitHint.hidden = false;
+      } else if (mode === 'desktop') {
+        exitHint.textContent = 'Esc';
+        exitHint.hidden = false;
+      } else {
+        exitHint.hidden = true;
+      }
+    }
+    if (!controlsHint) return;
+    const preset = GAME_HINTS[id]?.[mode];
+    const items: ControlHint = preset ?? (
+      mode === 'gamepad'
+        ? [['LS / D-pad', 'Move'], ['A', 'Action'], ['Menu', 'Pause']]
+        : mode === 'touch'
+          ? [['Touch', 'Play']]
+          : inputs.includes('mouse')
+            ? [['Mouse / Keys', 'Play'], ['Esc', 'Exit']]
+            : [['Arrows / Space', 'Play']]
+    );
+    controlsHint.innerHTML = items.map(([k, lbl]) => `<span><b>${escHtml(k)}</b>${escHtml(lbl)}</span>`).join('');
+  };
+  renderControlHints(activeMode);
+
   // Keep browser Back, the player's Back button and Escape on the same history path.
   back.addEventListener('click', () => history.back());
   player.addEventListener('cancel', (event) => {
@@ -96,6 +170,7 @@ if (stage && button && player) {
       },
     });
     const postPad = (axes: number[], mask: number) => {
+      if (activeMode !== 'gamepad') renderControlHints('gamepad');
       try {
         session.iframe.contentWindow?.postMessage({ kadrum: 1, type: 'pad', axes, mask }, '*');
       } catch { /* Detached */ }
@@ -112,13 +187,18 @@ if (stage && button && player) {
     session.iframe.focus();
     const controller = new AbortController();
     const { signal } = controller;
+    addEventListener('gamepadconnected', () => renderControlHints('gamepad'), { signal });
+    addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch' && activeMode !== 'touch') renderControlHints('touch');
+      else if (e.pointerType === 'mouse' && !isApkOrTv() && activeMode !== 'desktop') renderControlHints('desktop');
+    }, { signal, passive: true });
+    addEventListener('keydown', (e) => {
+      if (e.key === 'BrowserBack' || e.key === 'GoBack') { e.preventDefault(); history.back(); return; }
+      if (!isApkOrTv() && activeMode !== 'desktop' && e.key.length === 1) renderControlHints('desktop');
+    }, { signal });
     addEventListener('blur', () => { if (!document.hasFocus()) session.control('pause'); }, { signal });
     addEventListener('focus', () => session.control('resume'), { signal });
     addEventListener('pagehide', () => setNativePlaying(false), { signal });
-    // Couch TV / Gamepad exit: hold Select+Start (buttons 8+9) for 0.55s, press Guide (16), or TV Back key.
-    addEventListener('keydown', (e) => {
-      if (e.key === 'BrowserBack' || e.key === 'GoBack') { e.preventDefault(); history.back(); }
-    }, { signal });
     let exitHold = 0;
     let lastMask = -1;
     let lastAxisKey = '';
