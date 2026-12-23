@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#2979ae">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js'))</script>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bobsalt</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<canvas id="game"></canvas>
+<canvas id="surface" aria-label="Walk the island and fish"></canvas>
+<div class="left-hud">
+  <button id="book" hidden aria-label="Open catch book">
+    <svg viewBox="0 0 24 24"><path d="M4 20V4q0-2 2-2h14v16H6a2 2 0 0 0 0 4h14M8 3v14"/><path class="gold" d="M11 8q3-3 6 0-3 4-6 0m0 0-1-2v4z"/></svg>
+    <span id="stamps"></span>
+  </button>
+  <button id="lurebtn" hidden aria-label="Switch fishing lure">⚓ Cork</button>
+</div>
+<aside>
+  <button id="sound" aria-label="Mute" aria-pressed="false">
+    <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z" fill="currentColor"/><path class="on" d="M16 9q3 3 0 6m3-9q6 6 0 12"/><path class="off" d="m16 10 5 5m0-5-5 5"/></svg>
+  </button>
+  <button id="pause" aria-label="Pause" hidden><svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></svg></button>
+</aside>
+<button id="cast" hidden>Cast</button>
+<section id="sheet" hidden>
+  <article>
+    <header><h1>Catch book</h1><span id="daylight"></span></header>
+    <p id="goal"></p>
+    <div id="lures" role="group" aria-label="Lure selection"></div>
+    <div id="tackle" role="group" aria-label="Tackle upgrades"></div>
+    <div id="pages">
+      <div id="records"></div>
+      <div id="settings">
+        <p id="guide"></p>
+        <label>Step bob<input type="checkbox" id="bob"></label>
+        <label>Sound<input type="checkbox" id="music"></label>
+        <label>Look speed<input type="range" id="speed" min=".5" max="1.8" step=".1"></label>
+        <small id="line"></small>
+      </div>
+    </div>
+    <footer><button id="newday">Next tide</button><button id="duskbtn" hidden>Wait for dusk</button><button id="resume">Resume</button></footer>
+  </article>
+</section>
+<script type="module" src="game.js"></script>
+</html>

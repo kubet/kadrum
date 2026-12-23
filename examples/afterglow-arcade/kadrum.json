@@ -1,0 +1,29 @@
+{
+  "$schema": "https://raw.githubusercontent.com/kubet/kadrum/main/spec/manifest.schema.json",
+  "kadrum": 1,
+  "id": "afterglow-arcade",
+  "name": "Afterglow Arcade",
+  "description": "Smash blinking monster-blocks, knock out ivory and gold teeth for JAW, SAW, and TWINS gear, fight King Monster Boss waves, and survive endless waves.",
+  "categories": [
+    "arcade",
+    "action"
+  ],
+  "version": "0.5.0",
+  "entry": "index.html",
+  "presentation": {
+    "orientation": "any",
+    "resizable": true
+  },
+  "input": [
+    "keyboard",
+    "mouse",
+    "touch",
+    "gamepad"
+  ],
+  "capabilities": {
+    "optional": [
+      "storage"
+    ]
+  },
+  "screenshots": ["screenshots/1.webp", "screenshots/2.webp", "screenshots/3.webp"]
+}

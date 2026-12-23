@@ -1,0 +1,24 @@
+{
+  "$schema": "https://raw.githubusercontent.com/kubet/kadrum/main/spec/manifest.schema.json",
+  "kadrum": 1,
+  "id": "rink-rivals",
+  "name": "Rink Rivals",
+  "description": "Vintage parlor air hockey: climb the 5-rival circuit into endless Duke bouts or 2P couch matches, earn Brass for woodshop mods, and score 2x Clutch goals.",
+  "categories": [
+    "sports",
+    "arcade"
+  ],
+  "version": "0.5.0",
+  "entry": "index.html",
+  "presentation": {
+    "orientation": "any",
+    "resizable": true
+  },
+  "input": [
+    "keyboard",
+    "mouse",
+    "touch",
+    "gamepad"
+  ],
+  "screenshots": ["screenshots/1.webp", "screenshots/2.webp", "screenshots/3.webp"]
+}

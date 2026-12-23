@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#141311">
+  <meta name="description" content="Weird 2000s monster-block breaker: knock teeth out of blinking woodblock faces, trade teeth for JAW, SAW, and TWINS gear, and survive infinite waves.">
+  <title>Afterglow Arcade</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="sheet">
+    <div class="stage" aria-label="Playfield">
+      <div class="board">
+        <canvas id="game" width="560" height="600" aria-label="Brick breaker playfield"></canvas>
+
+        <div class="top-bar">
+          <div class="stats" id="stats" hidden>
+            <strong id="score">0</strong>
+            <span id="coins-hud">0 TEETH</span>
+            <span id="lives" aria-label="3 balls left"></span>
+            <span id="sector">W01</span>
+          </div>
+          <div class="actions">
+            <button id="sound" type="button" aria-pressed="false" title="Sound (M)" aria-label="Mute sound"><span aria-hidden="true">♪</span></button>
+            <button id="pause" type="button" aria-pressed="false" title="Pause (P)" aria-label="Pause game" disabled><span aria-hidden="true">Ⅱ</span></button>
+          </div>
+        </div>
+
+        <div class="overlay" id="overlay">
+          <div class="stamp-panel">
+            <h1 id="headline">AFTER<span>GLOW</span></h1>
+            <p id="message">SMASH THEM ALL.</p>
+            <div class="shop" id="shop"></div>
+            <div class="card-actions">
+              <button type="button" id="play"><span>PLAY</span></button>
+              <button type="button" id="alt" hidden><span>WAVE 1</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <button class="steer" type="button" aria-label="Hold to steer left" data-key="ArrowLeft">‹</button>
+      <button class="steer" type="button" aria-label="Hold to steer right" data-key="ArrowRight">›</button>
+    </div>
+  </main>
+  <script type="module" src="game.js"></script>
+  <script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));</script>
+</body>
+</html>

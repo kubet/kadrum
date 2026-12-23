@@ -1,0 +1,13 @@
+{
+  "name": "sunskipper",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.js && kadrum pwa dist",
+    "serve": "kadrum serve dist"
+  },
+  "dependencies": {
+    "esbuild": "0.25.11",
+    "three": "0.180.0"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Afterglow Arcade",
+  "short_name": "Afterglow",
+  "description": "Weird 2000s monster-block breaker: smash blinking woodblock faces, scoop tumbling coins, level up your ram, and survive infinite waves.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#141311",
+  "theme_color": "#141311",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

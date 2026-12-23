@@ -1,0 +1,29 @@
+{
+  "$schema": "https://raw.githubusercontent.com/kubet/kadrum/main/spec/manifest.schema.json",
+  "kadrum": 1,
+  "id": "volt-runner",
+  "name": "Volt Runner",
+  "description": "Boiling-ink zine sprinter: grind power wires, stomp cracked crates, chain grazes, trigger Overdrive, and spend Amps on Sneakers, Wax, and Capacitor.",
+  "categories": [
+    "arcade",
+    "action"
+  ],
+  "version": "0.5.0",
+  "entry": "index.html",
+  "presentation": {
+    "orientation": "any",
+    "resizable": true
+  },
+  "input": [
+    "keyboard",
+    "mouse",
+    "touch",
+    "gamepad"
+  ],
+  "capabilities": {
+    "optional": [
+      "storage"
+    ]
+  },
+  "screenshots": ["screenshots/1.webp", "screenshots/2.webp", "screenshots/3.webp"]
+}

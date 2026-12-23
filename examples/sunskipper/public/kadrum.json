@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/kubet/kadrum/main/spec/manifest.schema.json",
+  "kadrum": 1,
+  "id": "sunskipper",
+  "name": "Sunskipper",
+  "description": "Endless Pacific seaplane gauntlet: thread Boost Gates and Twin Ace Splits, pull 360-degree Barrel Rolls, and tune Prop, Aero, and Hull with Stars.",
+  "categories": ["arcade", "racing", "casual"],
+  "version": "1.5.0",
+  "entry": "index.html",
+  "presentation": { "orientation": "any", "resizable": true },
+  "input": ["keyboard", "mouse", "touch", "gamepad"],
+  "capabilities": { "optional": ["storage"] },
+  "screenshots": ["screenshots/1.webp", "screenshots/2.webp", "screenshots/3.webp"]
+}

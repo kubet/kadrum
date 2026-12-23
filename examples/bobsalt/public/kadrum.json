@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/kubet/kadrum/main/spec/manifest.schema.json",
+  "kadrum": 1,
+  "id": "bobsalt",
+  "name": "Bobsalt",
+  "description": "Walk a sunlit island, cast for 13 species including the Salt Sovereign, chase Boiling Frenzies, and trade shells for braided line, brass crank, and lures.",
+  "categories": ["adventure", "simulation", "sports"],
+  "version": "2.2.0",
+  "entry": "index.html",
+  "presentation": { "resizable": true },
+  "input": ["keyboard", "mouse", "touch", "gamepad"],
+  "capabilities": { "optional": ["storage"] },
+  "screenshots": ["screenshots/1.webp", "screenshots/2.webp", "screenshots/3.webp", "screenshots/4.webp", "screenshots/5.webp", "screenshots/6.webp"]
+}

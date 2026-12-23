@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sunskipper</title>
+<link rel="icon" href="icon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#103353">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js'))</script>
+</head>
+<body data-state="title">
+<canvas id="game" aria-label="Seaplane endless gauntlet"></canvas>
+<svg width="0" height="0" style="position:absolute" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="wing" viewBox="0 0 116 36"><path d="M38 22a20 20 0 0 1 40 0H38zm2 4h36l-3 4H43zm7 7h22l-4 3H51zM0 6h36l-3 6H6zm10 10h22v5H16zm10 9h13l2 5h-9zM116 6H80l3 6h27zm-10 10H84v5h16zM96 25H83l-2 5h9z"/></symbol>
+<symbol id="plane" viewBox="0 0 24 24"><path d="M2 7v3l4 2-4 2v3l6-3h3l-3 8h3l6-8q6 0 6-2t-6-2l-6-8H8l3 8H8z"/></symbol>
+<symbol id="go" viewBox="0 0 24 24"><path d="M5 2v20l16-10z"/></symbol>
+</defs></svg>
+<main id="intro">
+  <h1><span>Sun</span><span>Skipper</span></h1>
+  <div class="launch">
+    <div id="taunt" class="taunt">DON'T BLINK.</div>
+    <div id="shop" class="shop"></div>
+    <button class="cta" id="start"><svg><use href="#go"/></svg>FLY</button>
+    <div id="best-line" class="best-line"></div>
+  </div>
+</main>
+<div id="hud">
+  <div id="points">
+    <b id="score">0</b><em id="mult">×1</em>
+    <div id="roll-pips" aria-label="Barrel roll charge"><i></i><i></i><i></i></div>
+    <small id="streak"></small>
+  </div>
+  <div id="route"><div id="leg"></div></div>
+  <div id="coach"></div><div id="callout"></div>
+  <button id="roll-btn" type="button" hidden>ROLL</button>
+  <svg id="bearing" viewBox="0 0 32 40" aria-hidden="true"><path d="M5 4 26 20 5 36 11 20Z" stroke="#102e4c" stroke-width="3" stroke-linejoin="round"/></svg>
+</div>
+<div id="finish">SPLASHED!</div>
+<div class="panel" id="results">
+  <div class="taunt-end" id="results-title">WET WINGS.</div>
+  <h2 id="total"></h2><div id="record"></div>
+  <div id="stats"><div>Rings<b id="rings"></b></div><div>Aces<b id="stars"></b></div><div>Stars<b id="chain"></b></div></div>
+  <div id="end-shop" class="shop"></div>
+  <div class="result-actions">
+    <button class="cta" id="again"><svg><use href="#go"/></svg>AGAIN</button>
+  </div>
+</div>
+<div id="veil"><div class="panel"><h2>PAUSED</h2>
+  <button class="cta" id="resume"><svg><use href="#go"/></svg>RESUME</button>
+</div></div>
+<nav><span id="clock"></span>
+  <button id="sound" aria-label="Mute" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="waves" d="M16 9q3 3 0 6m3-9q6 6 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="cross" fill="none" stroke="currentColor" stroke-width="2" d="m16 9 6 6m0-6-6 6"/></svg></button>
+  <button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg></button>
+</nav>
+<script type="module" src="game.js"></script>
+</body></html>

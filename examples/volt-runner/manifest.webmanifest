@@ -1,0 +1,16 @@
+{
+  "name": "Volt Runner",
+  "short_name": "Volt Runner",
+  "description": "Hand-inked stickman sprinter: graze pylons, fast-drop stomp crates, chain multipliers, and tear through five zones in Overdrive.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#e8d54e",
+  "theme_color": "#e8d54e",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
