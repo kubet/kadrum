@@ -49,10 +49,13 @@ public class MainActivity extends Activity {
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
     private long lastBackPress = 0L;
+    private long lastGameExitTap = 0L;
     private long lastStickNavAt = 0L;
     private int lastStickDir = 0; // 1=up, 2=down, 3=left, 4=right
     private boolean selectDown = false;
     private boolean startDown = false;
+    private boolean lbDown = false;
+    private boolean rbDown = false;
     private boolean isTv = false;
     private volatile boolean playingGame = false;
 
@@ -342,6 +345,14 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void exitRunningGame() {
+        playingGame = false;
+        resetPadState();
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        }
+    }
+
     private void navJs(String cmd) {
         if (webView == null) return;
         webView.evaluateJavascript("window.__kadrumNav&&window.__kadrumNav('" + cmd + "')", null);
@@ -428,19 +439,37 @@ public class MainActivity extends Activity {
         int action = event.getAction();
         boolean playing = isPlayingGame();
 
-        // Track Select + Start chord or Guide button so players can always exit a running game from the couch.
-        if (code == KeyEvent.KEYCODE_BUTTON_SELECT) selectDown = (action == KeyEvent.ACTION_DOWN);
-        if (code == KeyEvent.KEYCODE_BUTTON_START) startDown = (action == KeyEvent.ACTION_DOWN);
+        // Track chords so Xbox/PS/8BitDo players can always exit a game from the couch:
+        // View + Menu (Select/Back + Start), LB + RB + Start, Guide button, or double-tap View/Back.
+        if (code == KeyEvent.KEYCODE_BUTTON_SELECT || (code == KeyEvent.KEYCODE_BACK && isGamepadEvent(event))) {
+            selectDown = (action == KeyEvent.ACTION_DOWN);
+        }
+        if (code == KeyEvent.KEYCODE_BUTTON_START || code == KeyEvent.KEYCODE_MENU) {
+            startDown = (action == KeyEvent.ACTION_DOWN);
+        }
+        if (code == KeyEvent.KEYCODE_BUTTON_L1) lbDown = (action == KeyEvent.ACTION_DOWN);
+        if (code == KeyEvent.KEYCODE_BUTTON_R1) rbDown = (action == KeyEvent.ACTION_DOWN);
+
         if (playing && action == KeyEvent.ACTION_DOWN) {
-            if (code == KeyEvent.KEYCODE_BUTTON_MODE || (selectDown && startDown)) {
-                selectDown = false;
-                startDown = false;
-                playingGame = false;
-                resetPadState();
-                if (webView != null && webView.canGoBack()) {
-                    webView.goBack();
-                    return true;
+            if (code == KeyEvent.KEYCODE_BUTTON_MODE
+                || (selectDown && startDown)
+                || (lbDown && rbDown && startDown)) {
+                selectDown = startDown = lbDown = rbDown = false;
+                exitRunningGame();
+                return true;
+            }
+            if (code == KeyEvent.KEYCODE_BUTTON_SELECT || (code == KeyEvent.KEYCODE_BACK && isGamepadEvent(event))) {
+                if (event.getRepeatCount() == 0) {
+                    long now = System.currentTimeMillis();
+                    if (now - lastGameExitTap < 1600L) {
+                        lastGameExitTap = 0L;
+                        exitRunningGame();
+                    } else {
+                        lastGameExitTap = now;
+                        Toast.makeText(this, "Press View again to exit game", Toast.LENGTH_SHORT).show();
+                    }
                 }
+                return true;
             }
         }
 
@@ -456,12 +485,7 @@ public class MainActivity extends Activity {
                 return true;
             }
             if (code == KeyEvent.KEYCODE_BACK) {
-                if (isGamepadEvent(event)) return true;
-                if (action == KeyEvent.ACTION_DOWN) {
-                    playingGame = false;
-                    resetPadState();
-                    if (webView != null && webView.canGoBack()) webView.goBack();
-                }
+                if (action == KeyEvent.ACTION_DOWN) exitRunningGame();
                 return true;
             }
             return super.dispatchKeyEvent(event);
