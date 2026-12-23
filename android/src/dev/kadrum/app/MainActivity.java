@@ -41,7 +41,8 @@ import java.util.Locale;
 public class MainActivity extends Activity {
     private static final String HOME_URL = BuildConfig.KADRUM_URL;
     private static final String HOME_HOST = Uri.parse(HOME_URL).getHost();
-    private static final int APP_CACHE_EPOCH = 5;
+    private static final int APP_CACHE_EPOCH = 6;
+    private boolean pendingSwPurge = false;
     private WebView webView;
     private FrameLayout root;
     private View splash;
@@ -102,10 +103,11 @@ public class MainActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT
         ));
 
-        // Clear stale HTTP disk cache once per APK upgrade so updated shell/SDK scripts load immediately.
+        // Clear stale HTTP disk cache & old Service Worker CacheStorage once per APK upgrade.
         SharedPreferences prefs = getSharedPreferences("kadrum_app", MODE_PRIVATE);
         if (prefs.getInt("cache_epoch", 0) < APP_CACHE_EPOCH) {
             webView.clearCache(true);
+            pendingSwPurge = true;
             prefs.edit().putInt("cache_epoch", APP_CACHE_EPOCH).apply();
         }
 
@@ -154,8 +156,14 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 hideSplash();
+                String extra = "";
+                if (pendingSwPurge) {
+                    pendingSwPurge = false;
+                    extra = "if('caches' in window){caches.keys().then(function(k){return Promise.all(k.filter(function(n){return n.indexOf('kadrum-directory-shell-')===0&&n!=='kadrum-directory-shell-v14';}).map(function(n){return caches.delete(n);}));});}";
+                }
                 view.evaluateJavascript(
                     "document.documentElement.classList.add('kadrum-app','tv-ui');"
+                        + extra
                         + (isTv ? "window.__kadrumNav&&window.__kadrumNav('init');" : ""),
                     null
                 );
@@ -303,16 +311,26 @@ public class MainActivity extends Activity {
     private static int keyToPadBit(int code) {
         switch (code) {
             case KeyEvent.KEYCODE_BUTTON_A:
+            case KeyEvent.KEYCODE_BUTTON_1:
             case KeyEvent.KEYCODE_DPAD_CENTER: return 0;
-            case KeyEvent.KEYCODE_BUTTON_B: return 1;
-            case KeyEvent.KEYCODE_BUTTON_X: return 2;
-            case KeyEvent.KEYCODE_BUTTON_Y: return 3;
-            case KeyEvent.KEYCODE_BUTTON_L1: return 4;
-            case KeyEvent.KEYCODE_BUTTON_R1: return 5;
-            case KeyEvent.KEYCODE_BUTTON_L2: return 6;
-            case KeyEvent.KEYCODE_BUTTON_R2: return 7;
-            case KeyEvent.KEYCODE_BUTTON_SELECT: return 8;
-            case KeyEvent.KEYCODE_BUTTON_START: return 9;
+            case KeyEvent.KEYCODE_BUTTON_B:
+            case KeyEvent.KEYCODE_BUTTON_2: return 1;
+            case KeyEvent.KEYCODE_BUTTON_X:
+            case KeyEvent.KEYCODE_BUTTON_3: return 2;
+            case KeyEvent.KEYCODE_BUTTON_Y:
+            case KeyEvent.KEYCODE_BUTTON_4: return 3;
+            case KeyEvent.KEYCODE_BUTTON_L1:
+            case KeyEvent.KEYCODE_BUTTON_5: return 4;
+            case KeyEvent.KEYCODE_BUTTON_R1:
+            case KeyEvent.KEYCODE_BUTTON_6: return 5;
+            case KeyEvent.KEYCODE_BUTTON_L2:
+            case KeyEvent.KEYCODE_BUTTON_7: return 6;
+            case KeyEvent.KEYCODE_BUTTON_R2:
+            case KeyEvent.KEYCODE_BUTTON_8: return 7;
+            case KeyEvent.KEYCODE_BUTTON_SELECT:
+            case KeyEvent.KEYCODE_BUTTON_9: return 8;
+            case KeyEvent.KEYCODE_BUTTON_START:
+            case KeyEvent.KEYCODE_BUTTON_10: return 9;
             case KeyEvent.KEYCODE_BUTTON_THUMBL: return 10;
             case KeyEvent.KEYCODE_BUTTON_THUMBR: return 11;
             case KeyEvent.KEYCODE_DPAD_UP: return 12;
@@ -340,7 +358,8 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        if ((event.getSource() & InputDevice.SOURCE_CLASS_JOYSTICK) != 0
+        if (((event.getSource() & InputDevice.SOURCE_CLASS_JOYSTICK) != 0
+                || (event.getSource() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD)
             && event.getAction() == MotionEvent.ACTION_MOVE) {
             float ax = event.getAxisValue(MotionEvent.AXIS_X);
             float ay = event.getAxisValue(MotionEvent.AXIS_Y);
@@ -457,13 +476,17 @@ public class MainActivity extends Activity {
                 case KeyEvent.KEYCODE_DPAD_LEFT: navCmd = "left"; break;
                 case KeyEvent.KEYCODE_DPAD_RIGHT: navCmd = "right"; break;
                 case KeyEvent.KEYCODE_DPAD_CENTER:
-                case KeyEvent.KEYCODE_BUTTON_A: navCmd = "ok"; break;
+                case KeyEvent.KEYCODE_BUTTON_A:
+                case KeyEvent.KEYCODE_BUTTON_1: navCmd = "ok"; break;
                 case KeyEvent.KEYCODE_ENTER:
                     if (isGamepadEvent(event) || isTv) navCmd = "ok";
                     break;
-                case KeyEvent.KEYCODE_BUTTON_B: navCmd = "back"; break;
-                case KeyEvent.KEYCODE_BUTTON_L1: navCmd = "prevTab"; break;
-                case KeyEvent.KEYCODE_BUTTON_R1: navCmd = "nextTab"; break;
+                case KeyEvent.KEYCODE_BUTTON_B:
+                case KeyEvent.KEYCODE_BUTTON_2: navCmd = "back"; break;
+                case KeyEvent.KEYCODE_BUTTON_L1:
+                case KeyEvent.KEYCODE_BUTTON_5: navCmd = "prevTab"; break;
+                case KeyEvent.KEYCODE_BUTTON_R1:
+                case KeyEvent.KEYCODE_BUTTON_6: navCmd = "nextTab"; break;
                 default: break;
             }
             if (navCmd != null) {

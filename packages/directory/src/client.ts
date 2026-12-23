@@ -6,7 +6,13 @@ if (location.pathname === '/' && (location.hash === '#make' || location.hash ===
 }
 
 if ('serviceWorker' in navigator) {
-  void navigator.serviceWorker.register('/sw.js').catch(() => { /* The directory also works without offline caching. */ });
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swReloaded || document.querySelector('dialog[data-player][open]')) return;
+    swReloaded = true;
+    location.reload();
+  });
+  void navigator.serviceWorker.register('/sw.js').then((reg) => reg.update()).catch(() => { /* The directory also works without offline caching. */ });
 }
 
 // A missing icon or screenshot uncovers the generated art underneath.

@@ -13,7 +13,7 @@ const font = '/assets/spectral.woff2';
 const shell = ['/', '/assets/style.css', '/assets/client.js', font, ...stone, '/manifest.webmanifest', '/icon.svg'];
 // Don't download the large install icons or the player just to browse.
 const onDemand = ['/assets/game.js', '/games', ...scenes, ...icons.map(({ src }) => src)];
-const worker = String.raw`const CACHE = 'kadrum-directory-shell-v13';
+const worker = String.raw`const CACHE = 'kadrum-directory-shell-v14';
 const MEDIA = 'kadrum-directory-media-v1';
 const SHELL = ${JSON.stringify(shell)};
 const ON_DEMAND = ${JSON.stringify(onDemand)};
@@ -60,11 +60,30 @@ self.addEventListener('fetch', event => {
     return;
   }
 
+  // Game detail pages (/c/*) -> Network-First (with fast offline/slow fallback) so Play ALWAYS launches the latest published game build.
+  if (request.mode === 'navigate' && url.pathname.startsWith('/c/')) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE).catch(() => null);
+      try {
+        const res = await fetch(request);
+        if (res.ok && res.type === 'basic' && !res.redirected && cache) {
+          cache.put(url.pathname, res.clone()).catch(() => {});
+        }
+        return res;
+      } catch {
+        const cached = await cache?.match(url.pathname).catch(() => undefined);
+        if (cached) return cached;
+        return navigator.onLine ? Response.error() : new Response('This page is not available offline.', { status: 503 });
+      }
+    })());
+    return;
+  }
+
   const isDoc = url.pathname === '/' || url.pathname === '/games' ||
-    (request.mode === 'navigate' && /^\/(c\/|category\/|library$|categories$|make$|apk$)/.test(url.pathname));
+    (request.mode === 'navigate' && /^\/(category\/|library$|categories$|make$|apk$)/.test(url.pathname));
   if (!isDoc) return;
 
-  // Store pages -> Stale-While-Revalidate: serve cached HTML immediately, fetch fresh version in background so new games/updates appear automatically!
+  // Store listings -> Stale-While-Revalidate: serve cached HTML immediately, fetch fresh version in background.
   event.respondWith((async () => {
     const cache = await caches.open(CACHE).catch(() => null);
     const cached = await cache?.match(url.pathname).catch(() => undefined);

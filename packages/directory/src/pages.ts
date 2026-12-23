@@ -49,7 +49,7 @@ function layout(title: string, body: string, options: Page = {}) {
 <meta property="og:image" content="https://kadrum.dev/preview.jpg"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="${rock}"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preload" href="/assets/spectral.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="apple-touch-icon" href="/icon-192.png"><link rel="stylesheet" href="/assets/style.css"></head>
+<link rel="apple-touch-icon" href="/icon-192.png"><script>if(/KadrumTV|KadrumAndroid|Android TV|GoogleTV|AFT[A-Z0-9]|BRAVIA|SmartTV|SHIELD/i.test(navigator.userAgent)){var c=document.documentElement.classList;c.add('tv-ui');if(/KadrumTV|KadrumAndroid/i.test(navigator.userAgent))c.add('kadrum-app');}</script><link rel="stylesheet" href="/assets/style.css"></head>
 <body><a class="skip" href="#main">Skip to content</a>
 <div class="wall" aria-hidden="true"><div class="torch"></div></div>
 <header><div class="rail"><a class="brand" aria-label="Kadrum" href="/">${mark}${lettering}</a><nav aria-label="Main">${nav}</nav></div>
