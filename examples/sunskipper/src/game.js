@@ -119,8 +119,9 @@ const pause={host:false,player:false,hidden:document.hidden};
 const paused=()=>pause.host||pause.player||pause.hidden;
 const keys=new Set();
 let pointer=null, hostMuted=false, muted=false, active=false;
-let targetX=0, targetY=6.5, callout, padX=0, padY=0, padCool=0;
+let targetX=0, targetY=6.5, callout, padX=0, padY=0, padCool=0, padSelIdx=-1;
 const padPrev=new Set();
+const isTvMode=/KadrumTV|Android TV|GoogleTV|AFT[A-Z0-9]|SHIELD/i.test(navigator.userAgent);
 function firstPad(){
   try{
     const pads=navigator.getGamepads?.();
@@ -134,12 +135,22 @@ function padEdge(p,idx){
   if(down)padPrev.add(idx);else padPrev.delete(idx);
   return down&&!was;
 }
+function setSunSel(root, idx){
+  for(const b of root.querySelectorAll('.pad-sel'))b.classList.remove('pad-sel');
+  const btns=[...root.querySelectorAll('button:not([hidden]):not([disabled])')];
+  if(!btns.length){padSelIdx=-1;return null;}
+  padSelIdx=((idx%btns.length)+btns.length)%btns.length;
+  const b=btns[padSelIdx];
+  b.classList.add('pad-sel');
+  b.focus({preventScroll:true});
+  return b;
+}
 function pollPad(dt){
   const p=firstPad();
   if(!p){padX=padY=0;padPrev.clear();return;}
   padCool=Math.max(0,padCool-dt);
-  const ax=Math.abs(p.axes[0]||0)>.16?p.axes[0]:0;
-  const ay=Math.abs(p.axes[1]||0)>.16?p.axes[1]:0;
+  const ax=Math.abs(p.axes[0]||0)>.14?p.axes[0]:0;
+  const ay=Math.abs(p.axes[1]||0)>.14?p.axes[1]:0;
   padX=p.buttons[14]?.pressed?-1:p.buttons[15]?.pressed?1:ax;
   padY=p.buttons[12]?.pressed?1:p.buttons[13]?.pressed?-1:-ay;
   const aHit=padEdge(p,0), bHit=padEdge(p,1), rollHit=padEdge(p,2)||padEdge(p,5)||padEdge(p,7), startHit=padEdge(p,9);
@@ -156,19 +167,21 @@ function pollPad(dt){
   if(game.state==='title'||game.state==='end'){
     const root=game.state==='title'?el('intro'):el('results');
     const btns=[...root.querySelectorAll('button:not([hidden]):not([disabled])')];
-    const dir=(p.buttons[15]?.pressed||p.buttons[13]?.pressed||ax>.45||ay>.45)?1
-      :(p.buttons[14]?.pressed||p.buttons[12]?.pressed||ax<-.45||ay<-.45)?-1:0;
+    if(!root.querySelector('.pad-sel')&&btns.length){
+      const cta=btns.findIndex(b=>b.classList.contains('cta'));
+      setSunSel(root, padSelIdx>=0&&padSelIdx<btns.length?padSelIdx:(cta>=0?cta:0));
+    }
+    const dir=(p.buttons[15]?.pressed||p.buttons[13]?.pressed||ax>.42||ay>.42)?1
+      :(p.buttons[14]?.pressed||p.buttons[12]?.pressed||ax<-.42||ay<-.42)?-1:0;
     if(dir&&padCool<=0&&btns.length){
-      const cur=btns.indexOf(document.activeElement);
-      btns[(cur<0?0:(cur+dir+btns.length)%btns.length)].focus();
-      padCool=.2;
+      const cur=btns.findIndex(b=>b.classList.contains('pad-sel'));
+      setSunSel(root, (cur<0?0:cur)+dir);
+      padCool=.17;
     }
     if(aHit){
-      if(document.activeElement&&root.contains(document.activeElement)&&!document.activeElement.disabled){
-        document.activeElement.click();
-      }else{
-        press(game.state==='title'?'start':'again');
-      }
+      const sel=root.querySelector('.pad-sel');
+      if(sel&&!sel.disabled)sel.click();
+      else press(game.state==='title'?'start':'again');
     }
   }
 }

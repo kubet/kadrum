@@ -8,8 +8,9 @@ aside,.left-hud{position:absolute;top:var(--rim);display:flex;gap:7px;align-item
 aside{right:calc(env(safe-area-inset-right) + var(--edge))}
 .left-hud{left:calc(env(safe-area-inset-left) + var(--edge))}
 button{border:1.5px solid #fff1beac;border-radius:50px;background:#082f37e6;color:var(--paper);height:var(--button);padding:0 14px;box-shadow:0 2px 6px #00283535;font:inherit;cursor:pointer;touch-action:none;transition:transform .12s ease,box-shadow .12s ease}
-button:focus{outline:none;box-shadow:0 0 0 3px #ffcf64,0 6px 14px #00283566;transform:scale(1.04)}
-.tackle-btn:focus,.lure-chip:focus{background:#ffefc2;box-shadow:0 0 0 2.5px #c76f1c;border-radius:8px;transform:scale(1.02)}
+button:focus{outline:none}
+button.pad-sel,button:focus-visible{box-shadow:0 0 0 3.5px #ffcf64,0 6px 16px #00283588!important;transform:scale(1.05);position:relative;z-index:3}
+.tackle-btn.pad-sel,.lure-chip.pad-sel,.tackle-btn:focus-visible,.lure-chip:focus-visible{background:#ffe599!important;color:#103d47!important;box-shadow:0 0 0 3px #c76f1c,0 4px 12px #00273144!important;border-radius:8px;transform:scale(1.03)}
 button:active{filter:brightness(.86)}
 aside button{width:var(--button);padding:10px}
 #book{display:flex;align-items:center;gap:6px;padding:0 14px 0 10px;font-size:clamp(14px,2.3vmin,19px);font-variant-numeric:tabular-nums}

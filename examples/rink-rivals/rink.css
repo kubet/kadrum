@@ -30,8 +30,17 @@ body {
     radial-gradient(ellipse at 50% 42%, var(--parlor-hi) 0%, var(--parlor) 74%),
     var(--parlor);
 }
-button { font: inherit; cursor: pointer; transition: transform .12s ease, box-shadow .12s ease; }
-button:focus { outline: none; transform: translateY(-2px) scale(1.05); box-shadow: 0 0 0 3px var(--brass), 0 6px 14px #00000055 !important; }
+button { font: inherit; cursor: pointer; transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease; }
+button:focus { outline: none; }
+button.pad-sel, button:focus-visible {
+  position: relative;
+  transform: translateY(-3px) scale(1.08) !important;
+  box-shadow: 0 0 0 3.5px #ffd76a, 0 8px 20px #120b08aa !important;
+  border-color: #ffd76a !important;
+  z-index: 3;
+}
+.shop-btn.pad-sel { background: #59432d !important; color: #fff8df !important; }
+.rival-pill.pad-sel { background: #fff4cc !important; }
 
 .arena {
   width: min(1120px, 100%);

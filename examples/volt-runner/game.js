@@ -73,8 +73,9 @@ let hitStop = 0, shake = 0, beatPulse = 0, activeZone = 0, missionCleared = fals
 let obstacles = [], skyBolts = [], particles = [], rings = [], popups = [], scratches = [];
 let scarf = [];
 let touchStartY = null, touchSwiped = false;
-let padJumpDown = false, padCool = 0;
+let padJumpDown = false, padCool = 0, padSelIdx = -1;
 const padPrev = new Set();
+const isTvMode = /KadrumTV|Android TV|GoogleTV|AFT[A-Z0-9]|SHIELD/i.test(navigator.userAgent);
 function firstPad() {
   try {
     const pads = navigator.getGamepads?.();
@@ -89,19 +90,31 @@ function padEdge(p, idx) {
   if (down) padPrev.add(idx); else padPrev.delete(idx);
   return down && !was;
 }
+function briefButtons() {
+  return [...brief.querySelectorAll('button:not([hidden]):not([disabled])')];
+}
+function setBriefSel(idx) {
+  for (const b of brief.querySelectorAll('.pad-sel')) b.classList.remove('pad-sel');
+  const btns = briefButtons();
+  if (!btns.length) { padSelIdx = -1; return null; }
+  padSelIdx = ((idx % btns.length) + btns.length) % btns.length;
+  const b = btns[padSelIdx];
+  b.classList.add('pad-sel');
+  b.focus({ preventScroll: true });
+  return b;
+}
 function moveBriefFocus(dir) {
-  const btns = [...brief.querySelectorAll('button:not([hidden]):not([disabled])')];
+  const btns = briefButtons();
   if (!btns.length) return;
-  const cur = btns.indexOf(document.activeElement);
-  const next = cur < 0 ? 0 : (cur + dir + btns.length) % btns.length;
-  btns[next].focus();
+  const cur = btns.findIndex((b) => b.classList.contains('pad-sel'));
+  setBriefSel((cur < 0 ? 0 : cur) + dir);
 }
 function pollPad(dt) {
   const p = firstPad();
   if (!p) { padJumpDown = false; padPrev.clear(); return; }
   padCool = Math.max(0, padCool - dt);
-  const ax = Math.abs(p.axes[0] || 0) > 0.45 ? p.axes[0] : 0;
-  const ay = Math.abs(p.axes[1] || 0) > 0.45 ? p.axes[1] : 0;
+  const ax = Math.abs(p.axes[0] || 0) > 0.42 ? p.axes[0] : 0;
+  const ay = Math.abs(p.axes[1] || 0) > 0.42 ? p.axes[1] : 0;
   const aDown = !!p.buttons[0]?.pressed || !!p.buttons[12]?.pressed || ay < -0.55;
   const dropEdge = padEdge(p, 1) || padEdge(p, 2) || padEdge(p, 13) || (ay > 0.6 && padCool <= 0);
   const startEdge = padEdge(p, 9);
@@ -118,15 +131,14 @@ function pollPad(dt) {
     return;
   }
   if (!brief.hidden) {
-    const dir = (p.buttons[15]?.pressed || p.buttons[13]?.pressed || ax > 0.45 || ay > 0.45) ? 1
-      : (p.buttons[14]?.pressed || p.buttons[12]?.pressed || ax < -0.45 || ay < -0.45) ? -1 : 0;
-    if (dir && padCool <= 0) { moveBriefFocus(dir); padCool = 0.2; }
+    if (!brief.querySelector('.pad-sel')) setBriefSel(padSelIdx >= 0 ? padSelIdx : 0);
+    const dir = (p.buttons[15]?.pressed || p.buttons[13]?.pressed || ax > 0.42 || ay > 0.42) ? 1
+      : (p.buttons[14]?.pressed || p.buttons[12]?.pressed || ax < -0.42 || ay < -0.42) ? -1 : 0;
+    if (dir && padCool <= 0) { moveBriefFocus(dir); padCool = 0.17; }
     if (aEdge) {
-      if (document.activeElement && brief.contains(document.activeElement) && !document.activeElement.disabled) {
-        document.activeElement.click();
-      } else {
-        press(true);
-      }
+      const sel = brief.querySelector('.pad-sel');
+      if (sel && !sel.disabled) sel.click();
+      else press(true);
     }
   }
 }

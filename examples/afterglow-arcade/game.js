@@ -124,8 +124,12 @@ let slamWindow = 0, slamKick = 0, waveBanner = '', waveBannerT = 0, waveGrace = 
 let clock = 0, hitStop = 0, shake = 0, chain = 0, verticalScale = 1;
 let hostPaused = false, userPaused = false, active = false;
 let localMute = false, hostMute = false, audio = null, musicLpf = null, noiseBuf = null, musicStep = -1;
-let padX = 0, padCool = 0;
+let padX = 0, padCool = 0, padBoost = false, padSelIdx = -1;
 const padPrev = new Set();
+const isTvMode = /KadrumTV|Android TV|GoogleTV|AFT[A-Z0-9]|SHIELD/i.test(navigator.userAgent);
+if (isTvMode) {
+  document.documentElement.classList.add('tv-pad');
+}
 function firstPad() {
   try {
     const pads = navigator.getGamepads?.();
@@ -140,26 +144,49 @@ function padEdge(p, idx) {
   if (down) padPrev.add(idx); else padPrev.delete(idx);
   return down && !was;
 }
-function moveMenuFocus(dir) {
-  const btns = [...ui.overlay.querySelectorAll('button:not([hidden]):not([disabled])')];
-  if (!btns.length) return;
-  const cur = btns.indexOf(document.activeElement);
-  const next = cur < 0 ? (dir > 0 ? 0 : btns.length - 1) : (cur + dir + btns.length) % btns.length;
-  btns[next].focus();
+function menuButtons() {
+  return [...ui.overlay.querySelectorAll('button:not([hidden]):not([disabled])')];
 }
-if (/KadrumTV|Android TV|GoogleTV|AFT[A-Z0-9]|SHIELD/i.test(navigator.userAgent)) {
-  document.documentElement.classList.add('tv-pad');
+function clearPadSel() {
+  for (const b of ui.overlay.querySelectorAll('.pad-sel')) b.classList.remove('pad-sel');
+}
+function setMenuSel(idx) {
+  const btns = menuButtons();
+  clearPadSel();
+  if (!btns.length) { padSelIdx = -1; return null; }
+  padSelIdx = ((idx % btns.length) + btns.length) % btns.length;
+  const btn = btns[padSelIdx];
+  btn.classList.add('pad-sel');
+  btn.focus({ preventScroll: true });
+  return btn;
+}
+function syncMenuSel() {
+  if (ui.overlay.hidden || (!isTvMode && !firstPad())) return;
+  const btns = menuButtons();
+  if (!btns.length) return;
+  const playIdx = btns.indexOf(ui.play);
+  const idx = padSelIdx >= 0 && padSelIdx < btns.length ? padSelIdx : (playIdx >= 0 ? playIdx : 0);
+  setMenuSel(idx);
+}
+function moveMenuFocus(dir) {
+  const btns = menuButtons();
+  if (!btns.length) return;
+  const cur = btns.findIndex((b) => b.classList.contains('pad-sel'));
+  const base = cur >= 0 ? cur : btns.indexOf(ui.play);
+  setMenuSel((base < 0 ? 0 : base) + dir);
 }
 function pollPad(dt) {
   const p = firstPad();
-  if (!p) { padX = 0; padPrev.clear(); return; }
+  if (!p) { padX = 0; padBoost = false; padPrev.clear(); return; }
   if (!document.documentElement.classList.contains('tv-pad')) document.documentElement.classList.add('tv-pad');
   padCool = Math.max(0, padCool - dt);
-  const ax = Math.abs(p.axes[0] || 0) > 0.16 ? p.axes[0] : 0;
-  const ay = Math.abs(p.axes[1] || 0) > 0.45 ? p.axes[1] : 0;
+  const rawX = p.axes[0] || 0;
+  const ax = Math.abs(rawX) > 0.14 ? Math.sign(rawX) * (0.35 + 0.65 * Math.min(1, (Math.abs(rawX) - 0.14) / 0.86)) : 0;
+  const ay = Math.abs(p.axes[1] || 0) > 0.42 ? p.axes[1] : 0;
   const left = p.buttons[14]?.pressed, right = p.buttons[15]?.pressed;
   const up = p.buttons[12]?.pressed, down = p.buttons[13]?.pressed;
   padX = left ? -1 : right ? 1 : ax;
+  padBoost = !!(p.buttons[2]?.pressed || p.buttons[4]?.pressed || p.buttons[5]?.pressed);
 
   const aHit = padEdge(p, 0) || padEdge(p, 7);
   const bHit = padEdge(p, 1);
@@ -167,21 +194,22 @@ function pollPad(dt) {
 
   if (startHit && state === 'play') { togglePause(); return; }
   if (active) {
-    if (Math.abs(padX) > 0.16) pointer = null;
+    if (Math.abs(padX) > 0.12) pointer = null;
     if (aHit) triggerSlam();
     return;
   }
   if (!ui.overlay.hidden) {
-    if (padCool <= 0 && (up || down || Math.abs(ay) > 0.45)) {
-      moveMenuFocus(up || ay < -0.45 ? -1 : 1);
-      padCool = 0.2;
+    if (!ui.overlay.querySelector('.pad-sel')) syncMenuSel();
+    const moveDir = (up || ay < -0.42 || left || rawX < -0.55) ? -1
+      : (down || ay > 0.42 || right || rawX > 0.55) ? 1 : 0;
+    if (padCool <= 0 && moveDir) {
+      moveMenuFocus(moveDir);
+      padCool = 0.17;
     }
     if (aHit) {
-      if (document.activeElement && ui.overlay.contains(document.activeElement) && !document.activeElement.disabled) {
-        document.activeElement.click();
-      } else {
-        press();
-      }
+      const sel = ui.overlay.querySelector('.pad-sel') || (document.activeElement && ui.overlay.contains(document.activeElement) ? document.activeElement : null);
+      if (sel && !sel.disabled) sel.click();
+      else press();
     } else if (bHit && userPaused) {
       togglePause();
     }
@@ -349,6 +377,7 @@ function renderState() {
       renderShop();
     }
     ui.play.hidden = locked;
+    syncMenuSel();
   }
   ui.stats.hidden = state !== 'play' && state !== 'serve';
   refreshStats();
@@ -644,7 +673,9 @@ function update(dt) {
 
   const keyDir = Number(keys.has('ArrowRight') || keys.has('KeyD')) - Number(keys.has('ArrowLeft') || keys.has('KeyA'));
   const dir = keyDir || padX;
-  const target = dir ? paddle + dir * 640 * dt : pointer ?? paddle;
+  const boost = padBoost || keys.has('ShiftLeft') || keys.has('ShiftRight');
+  const speed = boost ? 1320 : 980;
+  const target = dir ? paddle + dir * speed * dt : pointer ?? paddle;
   let half = paddleWidth / 2;
   paddle = clamp(target, WALL + half, W - WALL - half);
 

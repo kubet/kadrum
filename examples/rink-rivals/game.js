@@ -157,7 +157,7 @@ let calloutTimer = 0, clutchAnnounced = false;
 let hitStop = 0, shakeTime = 0, shakeMag = 0, goalFlash = 0, goalSide = 1;
 let elapsed = 0;
 let portrait = false, accumulator = 0;
-let padCool = 0;
+let padCool = 0, padSelIdx = -1;
 const padPrev = new Set();
 const padAxes = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
 function connectedPads() {
@@ -169,6 +169,16 @@ function padEdge(p, idx) {
   if (down) padPrev.add(idx); else padPrev.delete(idx);
   return down && !was;
 }
+function setOverlaySel(idx) {
+  for (const b of overlay.querySelectorAll('.pad-sel')) b.classList.remove('pad-sel');
+  const btns = [...overlay.querySelectorAll('button:not([hidden]):not([disabled])')];
+  if (!btns.length) { padSelIdx = -1; return null; }
+  padSelIdx = ((idx % btns.length) + btns.length) % btns.length;
+  const b = btns[padSelIdx];
+  b.classList.add('pad-sel');
+  b.focus({ preventScroll: true });
+  return b;
+}
 function pollPads(dt) {
   const pads = connectedPads();
   if (!pads.length) {
@@ -178,7 +188,7 @@ function pollPads(dt) {
   }
   padCool = Math.max(0, padCool - dt);
   const p0 = pads[0];
-  const dz = (v) => (Math.abs(v || 0) > 0.16 ? v : 0);
+  const dz = (v) => (Math.abs(v || 0) > 0.14 ? Math.sign(v) * (0.32 + 0.68 * Math.min(1, (Math.abs(v) - 0.14) / 0.86)) : 0);
   // Pad 0 steers Ember (players[1])
   padAxes[1].x = p0.buttons[14]?.pressed ? -1 : p0.buttons[15]?.pressed ? 1 : dz(p0.axes[0]);
   padAxes[1].y = p0.buttons[12]?.pressed ? -1 : p0.buttons[13]?.pressed ? 1 : dz(p0.axes[1]);
@@ -197,23 +207,25 @@ function pollPads(dt) {
   const startHit = padEdge(p0, 9);
   if (startHit && mode === 'match') { togglePause(); return; }
   if (active) {
-    if (Math.hypot(padAxes[1].x, padAxes[1].y) > 0.16 && players[1].pointer?.id === 'hover') players[1].pointer = null;
+    if (Math.hypot(padAxes[1].x, padAxes[1].y) > 0.14 && players[1].pointer?.id === 'hover') players[1].pointer = null;
     return;
   }
   if (!overlay.hidden) {
     const btns = [...overlay.querySelectorAll('button:not([hidden]):not([disabled])')];
-    const dir = (padAxes[1].x > 0.45 || padAxes[1].y > 0.45) ? 1 : (padAxes[1].x < -0.45 || padAxes[1].y < -0.45) ? -1 : 0;
+    if (!overlay.querySelector('.pad-sel') && btns.length) {
+      const def = btns.indexOf(action);
+      setOverlaySel(padSelIdx >= 0 && padSelIdx < btns.length ? padSelIdx : (def >= 0 ? def : 0));
+    }
+    const dir = (padAxes[1].x > 0.42 || padAxes[1].y > 0.42) ? 1 : (padAxes[1].x < -0.42 || padAxes[1].y < -0.42) ? -1 : 0;
     if (dir && padCool <= 0 && btns.length) {
-      const cur = btns.indexOf(document.activeElement);
-      btns[cur < 0 ? 0 : (cur + dir + btns.length) % btns.length].focus();
-      padCool = 0.2;
+      const cur = btns.findIndex((b) => b.classList.contains('pad-sel'));
+      setOverlaySel((cur < 0 ? 0 : cur) + dir);
+      padCool = 0.17;
     }
     if (aHit) {
-      if (document.activeElement && overlay.contains(document.activeElement) && !document.activeElement.disabled) {
-        document.activeElement.click();
-      } else {
-        primary();
-      }
+      const sel = overlay.querySelector('.pad-sel');
+      if (sel && !sel.disabled) sel.click();
+      else primary();
     } else if (bHit && localPause) {
       togglePause();
     }
@@ -695,7 +707,7 @@ function moveMallet(p, index) {
     const below = keyY || padAxes[index].y;
     const mag = Math.hypot(across, below);
     const scale = mag > 1 ? 1 / mag : 1;
-    const distance = 680 * STEP * scale;
+    const distance = 920 * STEP * scale;
     dx = (portrait ? below : across) * distance;
     dy = (portrait ? -across : below) * distance;
   }

@@ -307,26 +307,34 @@ function bearing() {
   nav.bearing=turn(Math.atan2(x-rig.x,rig.z-z)-rig.yaw);
   return nav;
 }
-let sheetPadCool=0;
+let sheetPadCool=0, sheetSelIdx=0;
 function pollSheetPad(dt) {
   if(!rest.has('player'))return;
   sheetPadCool=Math.max(0,sheetPadCool-dt);
   let p=null;
   try{for(const gp of navigator.getGamepads?.()||[])if(gp?.connected){p=gp;break;}}catch{/* Sandboxed */}
   if(!p)return;
-  const ax=Math.abs(p.axes[0]||0)>.45?p.axes[0]:0, ay=Math.abs(p.axes[1]||0)>.45?p.axes[1]:0;
-  const dir=(p.buttons[15]?.pressed||p.buttons[13]?.pressed||ax>.45||ay>.45)?1
-    :(p.buttons[14]?.pressed||p.buttons[12]?.pressed||ax<-.45||ay<-.45)?-1:0;
+  const btns=[...$('sheet').querySelectorAll('button:not([hidden]):not([disabled])')];
+  if(!btns.length)return;
+  const setSel=(i)=>{
+    for(const b of $('sheet').querySelectorAll('.pad-sel'))b.classList.remove('pad-sel');
+    sheetSelIdx=((i%btns.length)+btns.length)%btns.length;
+    btns[sheetSelIdx].classList.add('pad-sel');
+    btns[sheetSelIdx].focus({preventScroll:true});
+    btns[sheetSelIdx].scrollIntoView({block:'nearest'});
+  };
+  if(!$('sheet').querySelector('.pad-sel'))setSel(sheetSelIdx);
+  const ax=Math.abs(p.axes[0]||0)>.42?p.axes[0]:0, ay=Math.abs(p.axes[1]||0)>.42?p.axes[1]:0;
+  const dir=(p.buttons[15]?.pressed||p.buttons[13]?.pressed||ax>.42||ay>.42)?1
+    :(p.buttons[14]?.pressed||p.buttons[12]?.pressed||ax<-.42||ay<-.42)?-1:0;
   if(dir&&sheetPadCool<=0) {
-    const btns=[...$('sheet').querySelectorAll('button:not([hidden]):not([disabled])')];
-    if(btns.length) {
-      const cur=btns.indexOf(document.activeElement);
-      btns[cur<0?0:(cur+dir+btns.length)%btns.length].focus();
-      sheetPadCool=.2;
-    }
+    const cur=btns.findIndex(b=>b.classList.contains('pad-sel'));
+    setSel((cur<0?0:cur)+dir);
+    sheetPadCool=.17;
   }
-  if(input.pressed('fish')&&document.activeElement&&$('sheet').contains(document.activeElement)) {
-    document.activeElement.click();
+  if(input.pressed('fish')) {
+    const sel=$('sheet').querySelector('.pad-sel');
+    if(sel&&!sel.disabled)sel.click();
   }
 }
 function actions() {

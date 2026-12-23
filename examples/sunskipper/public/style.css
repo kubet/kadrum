@@ -12,8 +12,9 @@ main,#hud,#clock,#pause,#finish,#veil,#results,.mobile,.cross,.silent .waves{dis
 [data-state=play] #pause,body.paused #veil{display:grid}
 body.paused #pause,body.paused #hud{display:none}
 body.paused #clock{visibility:hidden}
-button:focus{outline:none;transform:translateY(-2px) scale(1.08);box-shadow:0 0 0 3px var(--gold),0 8px 18px #07223e88}
-.cta:focus{transform:skew(-7deg) translateY(-3px) scale(1.07)}
+button:focus{outline:none}
+button.pad-sel,button:focus-visible{transform:translateY(-3px) scale(1.09);border-color:#fff8cc!important;box-shadow:0 0 0 3.5px var(--gold),0 10px 24px #ffcf3988!important;position:relative;z-index:3}
+.cta.pad-sel,.cta:focus-visible{transform:skew(-7deg) translateY(-4px) scale(1.10)!important;background:#ffeb7a!important;box-shadow:0 0 0 4px #ffffff,0 .16em 0 #eb772d,0 12px 28px #ffcf39aa!important}
 button:disabled{opacity:.65;cursor:default}
 button{appearance:none;padding:0;border:0;font:inherit;color:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:transform .14s,background .14s}
 button:active{transform:translateY(3px) scale(.97)}
